@@ -8,6 +8,26 @@ import { useClientMutations, useDossierMutations, useDossiers, useMouvements, ty
 import { useDialog } from '@/hooks/useDialog'
 import { OVERDUE_DAYS, type ClientRow } from '@/pages/ClientsPage'
 
+const MAPS_HOSTS = new Set(["maps.app.goo.gl", "goo.gl", "maps.google.com", "www.google.com", "google.com"])
+function mapsUrl(adresse: string): string {
+  const trimmed = adresse.trim()
+  try {
+    const u = new URL(trimmed)
+    if (u.protocol === "https:" && MAPS_HOSTS.has(u.hostname.toLowerCase())) {
+      if (u.hostname.toLowerCase().endsWith("google.com") && !u.pathname.startsWith("/maps") && u.hostname.toLowerCase() !== "maps.google.com") {
+        // Not a Google Maps path; fall through to search query
+      } else if (u.hostname.toLowerCase() === "goo.gl" && !u.pathname.startsWith("/maps")) {
+        // Not a Google Maps shortlink; fall through to search query
+      } else {
+        return u.toString()
+      }
+    }
+  } catch {
+    // Plain address or GPS coordinates
+  }
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(trimmed)}`
+}
+
 const fmtDateTime = (d: string) =>
   new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const toInt = (v: string | null) => (v && /^\d+$/.test(v) ? Number(v) : null)
@@ -144,9 +164,9 @@ export default function ClientDetail({
           {client.telephone
             ? <a className="btn-secondary" href={`tel:${client.telephone.replace(/\s/g, '')}`}><Phone size={15} /> Appeler</a>
             : <span className="btn-secondary disabled" aria-disabled="true"><Phone size={15} aria-hidden /> Pas de numéro</span>}
-          {client.adresse && (
+          {client.adresse?.trim() && (
             <a className="btn-secondary" target="_blank" rel="noreferrer"
-              href={`https://www.google.com/maps/search/${encodeURIComponent(client.adresse + ', Oran')}`}>
+              href={mapsUrl(client.adresse)}>
               <MapPin size={15} /> Carte
             </a>
           )}
