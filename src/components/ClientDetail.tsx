@@ -38,8 +38,8 @@ const ETAT: Record<Statut, { etat: string; archived: boolean }> = {
   archive: { etat: 'Termine', archived: true },
 }
 
-function EditableField({ label, value, onSave, multiline, type }: {
-  label: string; value: string | null; onSave: (v: string | null) => void; multiline?: boolean; type?: string
+function EditableField({ label, value, onSave, multiline, type, placeholder = "—", mono }: {
+  label: string; value: string | null; onSave: (v: string | null) => void; multiline?: boolean; type?: string; placeholder?: string; mono?: boolean
 }) {
   const [v, setV] = useState(value ?? '')
   useEffect(() => setV(value ?? ''), [value])
@@ -48,9 +48,9 @@ function EditableField({ label, value, onSave, multiline, type }: {
     <label className="field">
       <span>{label}</span>
       {multiline
-        ? <textarea rows={3} value={v} onChange={e => setV(e.target.value)} onBlur={commit} placeholder="—" />
-        : <input type={type} value={v} onChange={e => setV(e.target.value)} onBlur={commit}
-            onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} placeholder="—" />}
+        ? <textarea rows={3} value={v} onChange={e => setV(e.target.value)} onBlur={commit} placeholder={placeholder} />
+        : <input type={type} className={mono ? "mono" : undefined} value={v} onChange={e => setV(e.target.value)} onBlur={commit}
+            onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} placeholder={placeholder} />}
     </label>
   )
 }
@@ -164,12 +164,9 @@ export default function ClientDetail({
           {client.telephone
             ? <a className="btn-secondary" href={`tel:${client.telephone.replace(/\s/g, '')}`}><Phone size={15} /> Appeler</a>
             : <span className="btn-secondary disabled" aria-disabled="true"><Phone size={15} aria-hidden /> Pas de numéro</span>}
-          {client.adresse?.trim() && (
-            <a className="btn-secondary" target="_blank" rel="noreferrer"
-              href={mapsUrl(client.adresse)}>
-              <MapPin size={15} /> Carte
-            </a>
-          )}
+          {client.coordonnees?.trim()
+            ? <a className="btn-secondary" target="_blank" rel="noreferrer" href={mapsUrl(client.coordonnees)}><MapPin size={15} /> Carte</a>
+            : <span className="btn-secondary disabled" aria-disabled="true"><MapPin size={15} aria-hidden /> Pas de coordonnées</span>}
         </div>
 
         <section className={`location ${client.en_archive ? 'in' : showLate ? 'late' : 'out'}`} aria-live="polite">
@@ -244,6 +241,9 @@ export default function ClientDetail({
                 <EditableField label="Téléphone" type="tel" value={client.telephone} onSave={v => save({ telephone: v })} />
                 <EditableField label="Adresse / lieu" value={client.adresse} onSave={v => save({ adresse: v })} />
               </div>
+              <EditableField label="Coordonnées GPS / lien Maps" mono value={client.coordonnees}
+                placeholder="Ex. 35.6971, -0.6308 ou lien Google Maps"
+                onSave={v => save({ coordonnees: v })} />
               <EditableField label="Note" multiline value={client.observation} onSave={v => save({ observation: v })} />
             </>
           ) : (

@@ -21,6 +21,7 @@ export default function ClientForm({ initialName = '', existing, onClose, onCrea
   const [nom, setNom] = useState(initialName)
   const [telephone, setTelephone] = useState('')
   const [adresse, setAdresse] = useState('')
+  const [coordonnees, setCoordonnees] = useState('')
   const [observation, setObservation] = useState('')
   // Suggestion : n° suivant le plus grand déjà attribué
   const [numero, setNumero] = useState(() => String(Math.max(0, ...existing.map(c => c.numero ?? 0)) + 1))
@@ -54,6 +55,7 @@ export default function ClientForm({ initialName = '', existing, onClose, onCrea
         nom: nom.trim(),
         telephone: telephone.trim() || null,
         adresse: adresse.trim() || null,
+        coordonnees: coordonnees.trim() || null,
         observation: observation.trim() || null,
         code: code.trim() || null,
         numero: numero ? Number(numero) : null,
@@ -124,6 +126,12 @@ export default function ClientForm({ initialName = '', existing, onClose, onCrea
             <input value={adresse} onChange={e => setAdresse(e.target.value)} placeholder="Ex. Aïn El Turck" />
           </label>
         </div>
+
+        <label className="field">
+          <span>Coordonnées GPS / lien Maps <span className="optional">pour le bouton Carte</span></span>
+          <input value={coordonnees} onChange={e => setCoordonnees(e.target.value)} className="mono"
+            placeholder="Ex. 35.6971, -0.6308 ou lien Google Maps" />
+        </label>
 
         <label className="field">
           <span>Note</span>

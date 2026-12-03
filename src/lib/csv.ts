@@ -51,10 +51,10 @@ export async function exportDatabase() {
 
   const sorted = [...clients].sort((a, b) => (a.numero ?? Infinity) - (b.numero ?? Infinity) || a.nom.localeCompare(b.nom, 'fr'))
   download(`geoman-clients-${day}.csv`, toCsv(
-    ['N° classement', 'Boîte', 'Code', 'Nom', 'Téléphone', 'Adresse', 'Note', 'Emplacement', 'Dernier mouvement', 'Motif', 'Date archivage', 'Nb dossiers', 'Créé le'],
+    ['N° classement', 'Boîte', 'Code', 'Nom', 'Téléphone', 'Adresse', 'Coordonnées', 'Note', 'Emplacement', 'Dernier mouvement', 'Motif', 'Date archivage', 'Nb dossiers', 'Créé le'],
     sorted.map(c => {
       const m = last.get(c.id)
-      return [c.numero, c.boite, c.code, c.nom, c.telephone, c.adresse, c.observation,
+      return [c.numero, c.boite, c.code, c.nom, c.telephone, c.adresse, c.coordonnees, c.observation,
         c.en_archive ? 'Dans l\'archive' : 'Sorti', m?.created_at.slice(0, 16).replace('T', ' '), m?.motif,
         c.date_archivage, dossierCount.get(norm(c.nom)) ?? 0, c.created_at.slice(0, 10)]
     }),
