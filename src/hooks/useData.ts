@@ -1,14 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase, CLIENT_COLS, type Client, type Dossier, type Mouvement } from '@/lib/supabase'
+import type { UserRole } from '@/hooks/useRole'
 
 const CLIENTS = ['clients']
 const DOSSIERS = ['dossiers']
 const MOUVEMENTS = ['mouvements']
 
-export function useClients() {
+export function useClients(role: UserRole | null = 'admin') {
   return useQuery({
-    queryKey: CLIENTS,
+    queryKey: [...CLIENTS, role],
+    enabled: role !== null,
     queryFn: async () => {
+      if (role === 'reader') {
+        const { data, error } = await supabase
+          .rpc('get_clients_readonly')
+          .limit(5000)
+        if (error) throw error
+        return ((data ?? []) as Omit<Client, 'observation'>[]).map(c => ({ ...c, observation: null })) as Client[]
+      }
       const { data, error } = await supabase
         .from('clients')
         .select(CLIENT_COLS)
@@ -20,10 +29,18 @@ export function useClients() {
   })
 }
 
-export function useDossiers() {
+export function useDossiers(role: UserRole | null = 'admin') {
   return useQuery({
-    queryKey: DOSSIERS,
+    queryKey: [...DOSSIERS, role],
+    enabled: role !== null,
     queryFn: async () => {
+      if (role === 'reader') {
+        const { data, error } = await supabase
+          .rpc('get_dossiers_readonly')
+          .limit(10000)
+        if (error) throw error
+        return ((data ?? []) as Omit<Dossier, 'observations'>[]).map(d => ({ ...d, observations: null })) as Dossier[]
+      }
       const { data, error } = await supabase
         .from('dossiers')
         .select('id, nom, endroit, etat, observations, archived, created_at')
@@ -35,10 +52,11 @@ export function useDossiers() {
   })
 }
 
-// Historique des sorties / retours d'archive d'un client (plus récent d'abord)
-export function useMouvements(clientId: string) {
+// Historique des sorties / retours d'archive d'un client (réservé aux admins)
+export function useMouvements(clientId: string, enabled = true) {
   return useQuery({
     queryKey: [...MOUVEMENTS, clientId],
+    enabled: enabled && !!clientId,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('client_mouvements')
@@ -51,10 +69,11 @@ export function useMouvements(clientId: string) {
   })
 }
 
-// Dernière sortie de chaque client + motifs déjà utilisés (alertes de retard, suggestions)
-export function useMouvementsIndex() {
+// Dernière sortie de chaque client + motifs déjà utilisés (réservé aux admins)
+export function useMouvementsIndex(enabled = true) {
   return useQuery({
     queryKey: [...MOUVEMENTS, 'index'],
+    enabled,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('client_mouvements')
