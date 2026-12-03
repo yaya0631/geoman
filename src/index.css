@@ -358,3 +358,10 @@ h1, h2, h3, p { margin: 0; }
   .row-badges { flex-direction: column; align-items: flex-end; gap: 4px; }
 }
 .search input::-webkit-search-cancel-button { display: none; }
+
+/* ---------- Crash recovery (ErrorBoundary) ---------- */
+.btn-secondary.block { width: 100%; height: 44px; }
+.error-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.error-details { margin-top: 4px; padding: 10px 12px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+.error-details summary { cursor: pointer; font-weight: 600; }
+.error-details p { margin-top: 8px; word-break: break-word; color: var(--ink); }
