@@ -133,7 +133,7 @@ h1, h2, h3, p { margin: 0; }
 .row:focus-visible { outline-offset: -2px; }
 .check { flex: none; display: grid; place-items: center; width: 44px; align-self: stretch; cursor: pointer; padding-left: 6px; }
 .check input { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; margin: 0; }
-.row-wrap .row { padding-left: 4px; }
+.row-wrap .check + .row { padding-left: 4px; }
 .row.skeleton { height: 72px; box-sizing: border-box; background: linear-gradient(90deg, #f3f1ec 25%, #fbfaf7 50%, #f3f1ec 75%) 0 0 / 200% 100%; animation: shimmer 1.2s infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 .avatar {
@@ -365,3 +365,14 @@ h1, h2, h3, p { margin: 0; }
 .error-details { margin-top: 4px; padding: 10px 12px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
 .error-details summary { cursor: pointer; font-weight: 600; }
 .error-details p { margin-top: 8px; word-break: break-word; color: var(--ink); }
+
+/* ---------- Roles & read-only fields (Step 2) ---------- */
+.role-badge {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 9px;
+  border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; white-space: nowrap;
+}
+.role-badge.admin { background: var(--accent-soft); color: var(--accent); }
+.role-badge.reader { background: var(--grey-bg); color: var(--ink-2); }
+.readonly-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.readonly-label { font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.readonly-value { font-size: 15px; color: var(--ink); word-break: break-word; }

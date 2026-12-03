@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, Download, LayoutGrid, List, LogOut, Plus, Printer, Search, X } from 'lucide-react'
 import { exportDatabase } from '@/lib/csv'
@@ -6,6 +7,7 @@ import { supabase, statutOf, STATUT_LABEL, type Client, type Dossier, type Statu
 import { norm, fmtDate } from '@/lib/search'
 import { useClients, useDossiers, useMouvementsIndex } from '@/hooks/useData'
 import { useAuth } from '@/hooks/useAuth'
+import { useRole } from '@/hooks/useRole'
 import ClientDetail from '@/components/ClientDetail'
 import ClientForm from '@/components/ClientForm'
 import BoxesView from '@/components/BoxesView'
@@ -35,10 +37,12 @@ export type ClientRow = Client & {
 }
 
 export default function ClientsPage() {
-  const clientsQ = useClients()
-  const dossiersQ = useDossiers()
-  const mouvQ = useMouvementsIndex()
+  const qc = useQueryClient()
   const { session } = useAuth()
+  const { role, isAdmin, rolesActive, isLoading: roleLoading } = useRole()
+  const clientsQ = useClients(role)
+  const dossiersQ = useDossiers(role)
+  const mouvQ = useMouvementsIndex(isAdmin)
   const [query, setQuery] = useState('')
   const q = useDeferredValue(query)
   const [filtre, setFiltre] = useState<Filtre>('tous')
@@ -56,7 +60,23 @@ export default function ClientsPage() {
   const [printing, setPrinting] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
 
+  useEffect(() => {
+    if (!isAdmin) {
+      setPicked(new Set())
+      setCreating(false)
+      setBulk(null)
+      setPrinting(false)
+      setRetardOnly(false)
+    }
+  }, [isAdmin])
+
+  const signOut = async () => {
+    qc.clear()
+    await supabase.auth.signOut()
+  }
+
   const runExport = async () => {
+    if (!isAdmin) return
     setExporting(true)
     try {
       const n = await exportDatabase()
@@ -81,12 +101,21 @@ export default function ClientsPage() {
       const dossiers = (byName.get(norm(c.nom)) ?? []).sort((a, b) => b.created_at.localeCompare(a.created_at))
       const statuts = dossiers.map(statutOf)
       const statut: Statut | null = statuts.includes('actif') ? 'actif' : statuts.includes('instance') ? 'instance' : statuts.length ? 'archive' : null
-      const haystack = norm([c.nom, c.code, c.numero, c.boite && `boite ${c.boite}`, c.adresse, c.telephone, c.observation, ...dossiers.map(d => `${d.id} ${d.observations ?? ''}`)].join(' '))
-      const sortiLe = c.en_archive ? null : mouvQ.data?.lastSortie.get(c.id) ?? null
+      const haystack = norm([
+        c.nom,
+        c.code,
+        c.numero,
+        c.boite && `boite ${c.boite}`,
+        c.adresse,
+        c.telephone,
+        isAdmin ? c.observation : null,
+        ...dossiers.map(d => `${d.id} ${isAdmin ? (d.observations ?? '') : ''}`),
+      ].join(' '))
+      const sortiLe = isAdmin && !c.en_archive ? mouvQ.data?.lastSortie.get(c.id) ?? null : null
       const joursSorti = sortiLe ? Math.floor((now - new Date(sortiLe).getTime()) / DAY) : null
-      return { ...c, dossiers, statut, haystack, sortiLe, joursSorti, enRetard: (joursSorti ?? 0) > OVERDUE_DAYS }
+      return { ...c, dossiers, statut, haystack, sortiLe, joursSorti, enRetard: isAdmin && (joursSorti ?? 0) > OVERDUE_DAYS }
     })
-  }, [clientsQ.data, dossiersQ.data, mouvQ.data])
+  }, [clientsQ.data, dossiersQ.data, mouvQ.data, isAdmin])
 
   const counts = useMemo(() => {
     const c: Record<Filtre, number> = { tous: rows.length, actif: 0, instance: 0, archive: 0 }
@@ -115,7 +144,7 @@ export default function ClientsPage() {
   useEffect(() => setLimit(PAGE), [q, filtre, lieu, retardOnly, boite, tri])
 
   const overlayOpen = !!selectedId || creating || !!bulk
-  // Raccourcis : « / » rechercher, « N » nouveau client, « V » liste / boîtes, Échap vide la sélection
+  // Raccourcis : « / » rechercher, « N » nouveau client (admin), « V » liste / boîtes, Échap vide la sélection
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
@@ -124,13 +153,13 @@ export default function ClientsPage() {
       if (e.key === 'Escape' && typing && t === searchRef.current) { setQuery(''); t.blur(); return }
       if (typing) return
       if (e.key === '/') { e.preventDefault(); setVue('liste'); requestAnimationFrame(() => searchRef.current?.focus()) }
-      else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); setCreating(true) }
+      else if ((e.key === 'n' || e.key === 'N') && isAdmin) { e.preventDefault(); setCreating(true) }
       else if (e.key === 'v' || e.key === 'V') setVue(v => (v === 'liste' ? 'boites' : 'liste'))
       else if (e.key === 'Escape') setPicked(new Set())
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [overlayOpen])
+  }, [overlayOpen, isAdmin])
 
   const togglePick = (id: string) => setPicked(p => {
     const next = new Set(p)
@@ -147,7 +176,7 @@ export default function ClientsPage() {
   const pickedRows = rows.filter(r => picked.has(r.id))
 
   const selected = rows.find(r => r.id === selectedId) ?? null
-  const loading = clientsQ.isLoading || dossiersQ.isLoading
+  const loading = roleLoading || clientsQ.isLoading || dossiersQ.isLoading
   const error = clientsQ.error || dossiersQ.error
   const hasFilters = filtre !== 'tous' || lieu !== 'tous' || retardOnly || boite !== null
   const resetFilters = () => { setFiltre('tous'); setLieu('tous'); setRetardOnly(false); setBoite(null); setQuery('') }
@@ -162,8 +191,13 @@ export default function ClientsPage() {
           <span className="brand-name">Geoman</span>
         </div>
         <div className="topbar-end">
+          {rolesActive && (
+            <span className={`role-badge ${isAdmin ? 'admin' : 'reader'}`}>
+              {isAdmin ? 'Admin' : 'Lecture seule'}
+            </span>
+          )}
           {session?.user.email && <span className="user-email">{session.user.email}</span>}
-          <button className="btn-ghost icon" aria-label="Se déconnecter" title="Se déconnecter" onClick={() => supabase.auth.signOut()}>
+          <button className="btn-ghost icon" aria-label="Se déconnecter" title="Se déconnecter" onClick={signOut}>
             <LogOut size={17} aria-hidden />
           </button>
         </div>
@@ -177,17 +211,19 @@ export default function ClientsPage() {
               {loading ? 'Chargement…' : <><span className="num">{rows.length}</span> clients · <span className="num">{dossiersQ.data?.length ?? 0}</span> dossiers · <span className="num">{sortis}</span> sortis</>}
             </p>
           </div>
-          <div className="hero-actions">
-            <button className="btn-secondary" onClick={runExport} disabled={exporting || loading}>
-              <Download size={16} aria-hidden /> {exporting ? 'Export en cours…' : 'Exporter en CSV'}
-            </button>
-            <button className="btn-primary fab" onClick={() => setCreating(true)} title="Raccourci : N">
-              <Plus size={17} aria-hidden /> Nouveau client
-            </button>
-          </div>
+          {isAdmin && (
+            <div className="hero-actions">
+              <button className="btn-secondary" onClick={runExport} disabled={exporting || loading}>
+                <Download size={16} aria-hidden /> {exporting ? 'Export en cours…' : 'Exporter en CSV'}
+              </button>
+              <button className="btn-primary fab" onClick={() => setCreating(true)} title="Raccourci : N">
+                <Plus size={17} aria-hidden /> Nouveau client
+              </button>
+            </div>
+          )}
         </section>
 
-        {enRetard > 0 && !retardOnly && (
+        {isAdmin && enRetard > 0 && !retardOnly && (
           <div className="alert" role="status">
             <AlertTriangle size={18} aria-hidden />
             <span>
@@ -263,22 +299,26 @@ export default function ClientsPage() {
         ) : loading ? (
           <ul className="list" aria-busy="true" aria-label="Chargement">{Array.from({ length: 8 }, (_, i) => <li key={i} className="row skeleton" />)}</ul>
         ) : vue === 'boites' ? (
-          <BoxesView rows={rows} onOpen={b => { setBoite(b ?? 'none'); setTri('numero'); setVue('liste') }} />
+          <BoxesView rows={rows} isAdmin={isAdmin} onOpen={b => { setBoite(b ?? 'none'); setTri('numero'); setVue('liste') }} />
         ) : filtered.length === 0 ? (
           <div className="empty">
             <strong>Aucun client trouvé</strong>
             <span className="muted">{query ? `Aucun résultat pour « ${query} ».` : 'Aucun client ne correspond à ces filtres.'}</span>
             <div className="empty-actions">
               {hasFilters && <button className="btn-secondary" onClick={resetFilters}>Effacer les filtres</button>}
-              <button className="btn-secondary" onClick={() => setCreating(true)}><Plus size={15} aria-hidden /> Créer {query ? `« ${query} »` : 'un client'}</button>
+              {isAdmin && (
+                <button className="btn-secondary" onClick={() => setCreating(true)}><Plus size={15} aria-hidden /> Créer {query ? `« ${query} »` : 'un client'}</button>
+              )}
             </div>
           </div>
         ) : (
           <>
             <div className="list-head">
-              <label className="check">
-                <input type="checkbox" checked={allPicked} onChange={pickAll} aria-label="Sélectionner tous les clients affichés" />
-              </label>
+              {isAdmin && (
+                <label className="check">
+                  <input type="checkbox" checked={allPicked} onChange={pickAll} aria-label="Sélectionner tous les clients affichés" />
+                </label>
+              )}
               <p className="result-count">{filtered.length} résultat{filtered.length > 1 ? 's' : ''}</p>
               <select className="sort" value={retardOnly ? 'retard' : tri} disabled={retardOnly}
                 onChange={e => setTri(e.target.value as Tri)} aria-label="Trier par">
@@ -292,9 +332,11 @@ export default function ClientsPage() {
             <ul className="list">
               {visible.map(r => (
                 <li key={r.id} className={`row-wrap ${selectedId === r.id ? 'active' : ''} ${picked.has(r.id) ? 'picked' : ''}`}>
-                  <label className="check">
-                    <input type="checkbox" checked={picked.has(r.id)} onChange={() => togglePick(r.id)} aria-label={`Sélectionner ${r.nom}`} />
-                  </label>
+                  {isAdmin && (
+                    <label className="check">
+                      <input type="checkbox" checked={picked.has(r.id)} onChange={() => togglePick(r.id)} aria-label={`Sélectionner ${r.nom}`} />
+                    </label>
+                  )}
                   <button className="row" onClick={() => setSelectedId(r.id)}>
                     <span className="file-no">
                       <span className="num">{r.numero ?? '—'}</span>
@@ -326,13 +368,15 @@ export default function ClientsPage() {
               </button>
             )}
             <p className="shortcuts" aria-hidden>
-              <kbd>/</kbd> rechercher <kbd>N</kbd> nouveau client <kbd>V</kbd> liste ou boîtes <kbd>Échap</kbd> fermer
+              <kbd>/</kbd> rechercher
+              {isAdmin && <><kbd>N</kbd> nouveau client</>}
+              <kbd>V</kbd> liste ou boîtes <kbd>Échap</kbd> fermer
             </p>
           </>
         )}
       </main>
 
-      {picked.size > 0 && (
+      {isAdmin && picked.size > 0 && (
         <div className="bulkbar" role="region" aria-label="Actions groupées">
           <span className="bulk-count"><Check size={15} aria-hidden /> {picked.size} sélectionné{picked.size > 1 ? 's' : ''}</span>
           <div className="bulk-actions">
@@ -344,8 +388,8 @@ export default function ClientsPage() {
         </div>
       )}
 
-      {selected && <ClientDetail client={selected} motifs={mouvQ.data?.motifs ?? []} onClose={() => setSelectedId(null)} />}
-      {creating && (
+      {selected && <ClientDetail client={selected} motifs={mouvQ.data?.motifs ?? []} isAdmin={isAdmin} onClose={() => setSelectedId(null)} />}
+      {isAdmin && creating && (
         <ClientForm
           initialName={query}
           existing={rows}
@@ -354,11 +398,11 @@ export default function ClientsPage() {
           onOpenExisting={id => { setCreating(false); setSelectedId(id) }}
         />
       )}
-      {bulk && (
+      {isAdmin && bulk && (
         <BulkMoveDialog type={bulk} clients={pickedRows} motifs={mouvQ.data?.motifs ?? []}
           onClose={() => setBulk(null)} onDone={() => { setBulk(null); setPicked(new Set()) }} />
       )}
-      {printing && <PrintLabels clients={pickedRows} onDone={() => setPrinting(false)} />}
+      {isAdmin && printing && <PrintLabels clients={pickedRows} onDone={() => setPrinting(false)} />}
     </div>
   )
 }

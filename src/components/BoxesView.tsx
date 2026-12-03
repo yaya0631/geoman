@@ -22,7 +22,15 @@ function gaps(nums: number[], max = 40): { label: string; total: number } {
   return { label: ranges.slice(0, max).join(', ') + (ranges.length > max ? '…' : ''), total }
 }
 
-export default function BoxesView({ rows, onOpen }: { rows: ClientRow[]; onOpen: (boite: number | null) => void }) {
+export default function BoxesView({
+  rows,
+  isAdmin = true,
+  onOpen,
+}: {
+  rows: ClientRow[]
+  isAdmin?: boolean
+  onOpen: (boite: number | null) => void
+}) {
   const boxes = useMemo<Box[]>(() => {
     const map = new Map<number | null, Box>()
     for (const r of rows) {
@@ -38,11 +46,14 @@ export default function BoxesView({ rows, onOpen }: { rows: ClientRow[]; onOpen:
     }
     return [...map.values()].sort((a, b) => (a.boite ?? Infinity) - (b.boite ?? Infinity))
   }, [rows])
-  const free = useMemo(() => gaps(rows.flatMap(r => (r.numero != null ? [r.numero] : []))), [rows])
+  const free = useMemo(
+    () => (isAdmin ? gaps(rows.flatMap(r => (r.numero != null ? [r.numero] : []))) : { label: '', total: 0 }),
+    [rows, isAdmin],
+  )
 
   return (
     <div className="boxes-wrap">
-      {free.total > 0 && (
+      {isAdmin && free.total > 0 && (
         <p className="free-numbers">
           <strong>{free.total} numéro{free.total > 1 ? 's' : ''} libre{free.total > 1 ? 's' : ''}</strong>
           <span className="mono">{free.label}</span>

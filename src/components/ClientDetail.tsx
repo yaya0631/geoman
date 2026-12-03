@@ -35,24 +35,46 @@ function EditableField({ label, value, onSave, multiline, type }: {
   )
 }
 
-export default function ClientDetail({ client, motifs, onClose }: { client: ClientRow; motifs: string[]; onClose: () => void }) {
+function ReadOnlyField({ label, value, mono }: { label: string; value: string | number | null | undefined; mono?: boolean }) {
+  const text = value !== null && value !== undefined && String(value).trim() !== '' ? String(value) : '—'
+  return (
+    <div className="readonly-field">
+      <span className="readonly-label">{label}</span>
+      <span className={`readonly-value ${mono ? 'mono' : ''}`}>{text}</span>
+    </div>
+  )
+}
+
+export default function ClientDetail({
+  client,
+  motifs,
+  isAdmin,
+  onClose,
+}: {
+  client: ClientRow
+  motifs: string[]
+  isAdmin: boolean
+  onClose: () => void
+}) {
   const ref = useDialog<HTMLElement>(onClose)
-  const dossiersQ = useDossiers()
-  // Objets de dossier déjà saisis, proposés pendant la frappe
+  const dossiersQ = useDossiers(isAdmin ? 'admin' : null)
+  // Objets de dossier déjà saisis, proposés pendant la frappe (admin uniquement)
   const objets = useMemo(() => {
+    if (!isAdmin) return []
     const seen = new Map<string, number>()
     for (const d of dossiersQ.data ?? []) if (d.observations && d.observations.length < 60) seen.set(d.observations, (seen.get(d.observations) ?? 0) + 1)
     return [...seen.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k]) => k)
-  }, [dossiersQ.data])
+  }, [dossiersQ.data, isAdmin])
   const { update, remove, move } = useClientMutations()
   const dossierM = useDossierMutations()
-  const mouvementsQ = useMouvements(client.id)
+  const mouvementsQ = useMouvements(client.id, isAdmin)
   const [motif, setMotif] = useState('')
   const [askMotif, setAskMotif] = useState(false)
-  const lastOut = mouvementsQ.data?.find(m => m.type === 'sortie')
+  const lastOut = isAdmin ? mouvementsQ.data?.find(m => m.type === 'sortie') : undefined
 
   const toggleArchive = (e?: React.FormEvent) => {
     e?.preventDefault()
+    if (!isAdmin) return
     const type = client.en_archive ? 'sortie' : 'retour'
     move.mutate({ ids: [client.id], type, motif: motif.trim() || null }, {
       onSuccess: () => {
@@ -75,6 +97,7 @@ export default function ClientDetail({ client, motifs, onClose }: { client: Clie
 
   const addDossier = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!isAdmin) return
     const id = numero.trim() || `D-${new Date().getFullYear()}-${Date.now().toString(36).slice(-5).toUpperCase()}`
     try {
       await dossierM.create.mutateAsync({
@@ -91,12 +114,15 @@ export default function ClientDetail({ client, motifs, onClose }: { client: Clie
     dossierM.update.mutate({ id, ...ETAT[s] }, { onError: err => toast.error((err as Error).message) })
 
   const del = () => {
+    if (!isAdmin) return
     if (!confirm(`Supprimer définitivement le client « ${client.nom} » ? Ses dossiers sont conservés.`)) return
     remove.mutate(client.id, {
       onSuccess: () => { toast.success('Client supprimé'); onClose() },
       onError: err => toast.error((err as Error).message),
     })
   }
+
+  const showLate = isAdmin && client.enRetard
 
   return createPortal(
     <div className="overlay drawer-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
@@ -126,21 +152,23 @@ export default function ClientDetail({ client, motifs, onClose }: { client: Clie
           )}
         </div>
 
-        <section className={`location ${client.en_archive ? 'in' : client.enRetard ? 'late' : 'out'}`} aria-live="polite">
+        <section className={`location ${client.en_archive ? 'in' : showLate ? 'late' : 'out'}`} aria-live="polite">
           <div className="location-top">
             <span className="location-icon" aria-hidden>
-              {client.en_archive ? <Archive size={18} /> : client.enRetard ? <AlertTriangle size={18} /> : <ArrowUpFromLine size={18} />}
+              {client.en_archive ? <Archive size={18} /> : showLate ? <AlertTriangle size={18} /> : <ArrowUpFromLine size={18} />}
             </span>
             <div className="location-text">
-              <strong>{client.en_archive ? 'Dans l\'archive' : client.enRetard ? `Sorti depuis ${client.joursSorti} jours` : 'Sorti de l\'archive'}</strong>
+              <strong>{client.en_archive ? 'Dans l\'archive' : showLate ? `Sorti depuis ${client.joursSorti} jours` : 'Sorti de l\'archive'}</strong>
               <span>
                 {client.en_archive
                   ? <>{client.boite ? `Boîte ${client.boite}` : 'Non rangé'}{client.numero != null && <> · N° <span className="mono">{client.numero}</span></>}</>
-                  : lastOut ? <>{client.enRetard ? `Plus de ${OVERDUE_DAYS} jours. ` : ''}Sorti le {fmtDateTime(lastOut.created_at)}{lastOut.motif && ` — ${lastOut.motif}`}</> : 'Date de sortie inconnue'}
+                  : isAdmin
+                    ? (lastOut ? <>{client.enRetard ? `Plus de ${OVERDUE_DAYS} jours. ` : ''}Sorti le {fmtDateTime(lastOut.created_at)}{lastOut.motif && ` — ${lastOut.motif}`}</> : 'Date de sortie inconnue')
+                    : <>{client.boite ? `Boîte ${client.boite}` : 'Non rangé'}{client.numero != null && <> · N° <span className="mono">{client.numero}</span></>}</>}
               </span>
             </div>
           </div>
-          {askMotif ? (
+          {isAdmin && (askMotif ? (
             <form className="location-form" onSubmit={toggleArchive}>
               <label className="field">
                 <span>{client.en_archive ? 'Motif de sortie' : 'Remarque au retour'} <span className="optional">facultatif</span></span>
@@ -161,37 +189,61 @@ export default function ClientDetail({ client, motifs, onClose }: { client: Clie
                 ? <><ArrowUpFromLine size={16} /> Sortir le dossier</>
                 : <><ArrowDownToLine size={16} /> Remettre en archive</>}
             </button>
-          )}
+          ))}
         </section>
 
         <section className="drawer-section">
           <h3>Classement</h3>
-          <div className="field-row">
-            <EditableField label="N° de classement" type="number" value={client.numero?.toString() ?? null}
-              onSave={v => save({ numero: toInt(v) })} />
-            <EditableField label="Boîte" type="number" value={client.boite?.toString() ?? null}
-              onSave={v => save({ boite: toInt(v) })} />
-          </div>
-          <EditableField label="Code client" value={client.code} onSave={v => save({ code: v })} />
+          {isAdmin ? (
+            <>
+              <div className="field-row">
+                <EditableField label="N° de classement" type="number" value={client.numero?.toString() ?? null}
+                  onSave={v => save({ numero: toInt(v) })} />
+                <EditableField label="Boîte" type="number" value={client.boite?.toString() ?? null}
+                  onSave={v => save({ boite: toInt(v) })} />
+              </div>
+              <EditableField label="Code client" value={client.code} onSave={v => save({ code: v })} />
+            </>
+          ) : (
+            <>
+              <div className="field-row">
+                <ReadOnlyField label="N° de classement" value={client.numero} mono />
+                <ReadOnlyField label="Boîte" value={client.boite ? `Boîte ${client.boite}` : 'Non rangé'} />
+              </div>
+              {client.code && <ReadOnlyField label="Code client" value={client.code} mono />}
+            </>
+          )}
         </section>
 
         <section className="drawer-section">
           <h3>Coordonnées</h3>
-          <EditableField label="Nom complet" value={client.nom} onSave={v => v && save({ nom: v, oldNom: client.nom })} />
-          <div className="field-row">
-            <EditableField label="Téléphone" type="tel" value={client.telephone} onSave={v => save({ telephone: v })} />
-            <EditableField label="Adresse / lieu" value={client.adresse} onSave={v => save({ adresse: v })} />
-          </div>
-          <EditableField label="Note" multiline value={client.observation} onSave={v => save({ observation: v })} />
+          {isAdmin ? (
+            <>
+              <EditableField label="Nom complet" value={client.nom} onSave={v => v && save({ nom: v, oldNom: client.nom })} />
+              <div className="field-row">
+                <EditableField label="Téléphone" type="tel" value={client.telephone} onSave={v => save({ telephone: v })} />
+                <EditableField label="Adresse / lieu" value={client.adresse} onSave={v => save({ adresse: v })} />
+              </div>
+              <EditableField label="Note" multiline value={client.observation} onSave={v => save({ observation: v })} />
+            </>
+          ) : (
+            <>
+              <ReadOnlyField label="Nom complet" value={client.nom} />
+              <div className="field-row">
+                <ReadOnlyField label="Téléphone" value={client.telephone} mono />
+                <ReadOnlyField label="Adresse / lieu" value={client.adresse} />
+              </div>
+            </>
+          )}
         </section>
 
         <section className="drawer-section">
           <div className="section-head">
             <h3>Dossiers <span className="muted">{client.dossiers.length}</span></h3>
-            {!adding && <button className="btn-ghost small" onClick={() => setAdding(true)}><Plus size={15} aria-hidden /> Ajouter un dossier</button>}
+            {isAdmin && !adding && <button className="btn-ghost small" onClick={() => setAdding(true)}><Plus size={15} aria-hidden /> Ajouter un dossier</button>}
           </div>
 
-          {adding && (
+          {isAdmin && adding && (
             <form className="dossier-form" onSubmit={addDossier}>
               <div className="field-row">
                 <label className="field"><span>N° de dossier</span>
@@ -212,7 +264,9 @@ export default function ClientDetail({ client, motifs, onClose }: { client: Clie
           )}
 
           {client.dossiers.length === 0 && !adding ? (
-            <p className="muted small-text">Aucun dossier pour l'instant. Ajoutez-en un pour suivre son avancement.</p>
+            <p className="muted small-text">
+              {isAdmin ? 'Aucun dossier pour l\'instant. Ajoutez-en un pour suivre son avancement.' : 'Aucun dossier enregistré.'}
+            </p>
           ) : (
             <ul className="dossiers">
               {client.dossiers.map(d => {
@@ -221,11 +275,15 @@ export default function ClientDetail({ client, motifs, onClose }: { client: Clie
                   <li key={d.id} className="dossier">
                     <div className="dossier-top">
                       <span className="mono dossier-id">{d.id}</span>
-                      <select className={`badge-select ${s}`} value={s} onChange={e => changeStatut(d.id, e.target.value as Statut)} aria-label={`Statut du dossier ${d.id}`}>
-                        {(Object.keys(STATUT_LABEL) as Statut[]).map(k => <option key={k} value={k}>{STATUT_LABEL[k]}</option>)}
-                      </select>
+                      {isAdmin ? (
+                        <select className={`badge-select ${s}`} value={s} onChange={e => changeStatut(d.id, e.target.value as Statut)} aria-label={`Statut du dossier ${d.id}`}>
+                          {(Object.keys(STATUT_LABEL) as Statut[]).map(k => <option key={k} value={k}>{STATUT_LABEL[k]}</option>)}
+                        </select>
+                      ) : (
+                        <span className={`badge ${s}`}>{STATUT_LABEL[s]}</span>
+                      )}
                     </div>
-                    {d.observations && <p className="dossier-obs">{d.observations}</p>}
+                    {isAdmin && d.observations && <p className="dossier-obs">{d.observations}</p>}
                     <span className="muted small-text">{d.endroit ? `${d.endroit} · ` : ''}{fmtDate(d.created_at)}</span>
                   </li>
                 )
@@ -234,28 +292,32 @@ export default function ClientDetail({ client, motifs, onClose }: { client: Clie
           )}
         </section>
 
-        <section className="drawer-section">
-          <h3>Historique <span className="muted">{mouvementsQ.data?.length ?? ''}</span></h3>
-          {mouvementsQ.isLoading ? <p className="muted small-text">Chargement…</p>
-            : mouvementsQ.error ? <p className="muted small-text">Historique indisponible pour le moment. Réessayez plus tard.</p>
-            : (
-              <ol className="timeline">
-                {mouvementsQ.data!.map(m => (
-                  <li key={m.id} className={m.type}>
-                    <strong>{m.type === 'sortie' ? 'Sorti de l\'archive' : 'Remis en archive'}</strong>
-                    {m.motif && <span>{m.motif}</span>}
-                    <span className="muted small-text">{fmtDateTime(m.created_at)}{m.par && ` · ${m.par}`}</span>
+        {isAdmin && (
+          <section className="drawer-section">
+            <h3>Historique <span className="muted">{mouvementsQ.data?.length ?? ''}</span></h3>
+            {mouvementsQ.isLoading ? <p className="muted small-text">Chargement…</p>
+              : mouvementsQ.error ? <p className="muted small-text">Historique indisponible pour le moment. Réessayez plus tard.</p>
+              : (
+                <ol className="timeline">
+                  {mouvementsQ.data!.map(m => (
+                    <li key={m.id} className={m.type}>
+                      <strong>{m.type === 'sortie' ? 'Sorti de l\'archive' : 'Remis en archive'}</strong>
+                      {m.motif && <span>{m.motif}</span>}
+                      <span className="muted small-text">{fmtDateTime(m.created_at)}{m.par && ` · ${m.par}`}</span>
+                    </li>
+                  ))}
+                  <li className="origin">
+                    <strong>Classé dans l'archive</strong>
+                    <span className="muted small-text">{fmtDate(client.date_archivage ?? client.created_at)}</span>
                   </li>
-                ))}
-                <li className="origin">
-                  <strong>Classé dans l'archive</strong>
-                  <span className="muted small-text">{fmtDate(client.date_archivage ?? client.created_at)}</span>
-                </li>
-              </ol>
-            )}
-        </section>
+                </ol>
+              )}
+          </section>
+        )}
 
-        <button className="btn-danger" onClick={del}><Trash2 size={15} aria-hidden /> Supprimer ce client</button>
+        {isAdmin && (
+          <button className="btn-danger" onClick={del}><Trash2 size={15} aria-hidden /> Supprimer ce client</button>
+        )}
       </aside>
     </div>,
     document.body,
