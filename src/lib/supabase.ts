@@ -10,6 +10,7 @@ export type Client = {
   nom: string
   telephone: string | null
   adresse: string | null
+  coordonnees: string | null
   observation: string | null
   code: string | null
   numero: number | null
@@ -28,7 +29,7 @@ export type Mouvement = {
   created_at: string
 }
 
-export const CLIENT_COLS = 'id, nom, telephone, adresse, observation, code, numero, boite, date_archivage, en_archive, created_at'
+export const CLIENT_COLS = 'id, nom, telephone, adresse, coordonnees, observation, code, numero, boite, date_archivage, en_archive, created_at'
 
 export type Dossier = {
   id: string

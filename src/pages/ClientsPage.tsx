@@ -22,7 +22,7 @@ const FILTRES: { key: Filtre; label: string }[] = [
   { key: 'archive', label: 'Archivés' },
 ]
 type Lieu = 'tous' | 'in' | 'out'
-type Tri = 'numero' | 'boite' | 'nom' | 'recent'
+type Tri = 'numero' | 'boite' | 'nom' | 'adresse' | 'recent'
 type Vue = 'liste' | 'boites'
 const PAGE = 60
 // Un dossier sorti depuis plus de 30 jours est signalé en retard
@@ -138,6 +138,13 @@ export default function ClientsPage() {
     if (tri === 'numero') return list.sort((a, b) => byNum(a.numero, b.numero) || byName(a, b))
     if (tri === 'boite') return list.sort((a, b) => byNum(a.boite || null, b.boite || null) || byNum(a.numero, b.numero) || byName(a, b))
     if (tri === 'nom') return list.sort(byName)
+    if (tri === 'adresse') return list.sort((a, b) => {
+      const aa = a.adresse?.trim() || ""
+      const bb = b.adresse?.trim() || ""
+      if (aa && !bb) return -1
+      if (!aa && bb) return 1
+      return aa.localeCompare(bb, 'fr', { sensitivity: 'base' }) || byName(a, b)
+    })
     return list.sort((a, b) => b.created_at.localeCompare(a.created_at))
   }, [rows, q, filtre, lieu, retardOnly, boite, tri])
 
@@ -326,6 +333,7 @@ export default function ClientsPage() {
                 <option value="numero">N° de classement</option>
                 <option value="boite">Boîte</option>
                 <option value="nom">Nom (A → Z)</option>
+                <option value="adresse">Adresse (A → Z)</option>
                 <option value="recent">Plus récents</option>
               </select>
             </div>

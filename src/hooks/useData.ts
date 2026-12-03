@@ -92,7 +92,7 @@ export function useMouvementsIndex(enabled = true) {
   })
 }
 
-export type ClientInput = Pick<Client, 'nom' | 'telephone' | 'adresse' | 'observation' | 'code' | 'numero' | 'boite'>
+export type ClientInput = Pick<Client, 'nom' | 'telephone' | 'adresse' | 'coordonnees' | 'observation' | 'code' | 'numero' | 'boite'>
 
 export function useClientMutations() {
   const qc = useQueryClient()
