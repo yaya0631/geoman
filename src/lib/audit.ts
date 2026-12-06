@@ -18,6 +18,7 @@ const FIELD_LABELS: Record<string, string> = {
   endroit: 'Lieu',
   dossiers_inclus: 'Dossiers liés',
   dossiers_supprimes: 'Dossiers supprimés',
+  client_rattache: 'Client rattaché',
 }
 
 export function auditFieldLabel(field: string): string {

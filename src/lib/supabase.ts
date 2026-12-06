@@ -86,6 +86,7 @@ export type ClientsStats = {
   trash_clients_count?: number
   trash_dossiers_count?: number
   trash_total_count?: number
+  unlinked_dossiers_count?: number
 }
 
 export type BoxSummary = {
@@ -187,6 +188,31 @@ export type AuditLogItem = {
 export type AuditLogPage = {
   total: number
   items: AuditLogItem[]
+}
+
+
+export type UnlinkedClientCandidate = {
+  id: string
+  nom: string
+  numero: number | null
+  boite: number | null
+  code: string | null
+  adresse: string | null
+  exact_match?: boolean
+}
+
+export type UnlinkedDossierItem = {
+  id: string
+  nom: string
+  endroit: string | null
+  etat: string
+  archived: boolean
+  statut_paiement: StatutPaiement | null
+  date_depot: string | null
+  observations: string | null
+  is_locked: boolean
+  created_at: string
+  suggestions: UnlinkedClientCandidate[]
 }
 
 export function statutOf(d: Pick<Dossier, 'etat' | 'archived'>): Statut {

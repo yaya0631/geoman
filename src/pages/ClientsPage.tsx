@@ -10,6 +10,7 @@ import {
   Download,
   History,
   LayoutGrid,
+  Link2,
   List,
   LogOut,
   Plus,
@@ -38,6 +39,7 @@ import BulkMoveDialog from '@/components/BulkMoveDialog'
 import PrintLabels from '@/components/PrintLabels'
 import TrashDialog from '@/components/TrashDialog'
 import AuditLogDialog from '@/components/AuditLogDialog'
+import UnlinkedDossiersDialog from '@/components/UnlinkedDossiersDialog'
 
 type Filtre = 'tous' | Statut
 const FILTRES: { key: Filtre; label: string }[] = [
@@ -49,7 +51,7 @@ const FILTRES: { key: Filtre; label: string }[] = [
 type Lieu = 'tous' | 'in' | 'out'
 type Tri = 'numero' | 'boite' | 'nom' | 'adresse' | 'recent'
 type Vue = 'liste' | 'boites'
-type OverlayModal = 'create' | 'bulk-sortie' | 'bulk-retour' | 'trash' | 'audit'
+type OverlayModal = 'create' | 'bulk-sortie' | 'bulk-retour' | 'trash' | 'audit' | 'unlinked'
 type OverlayLocationState = {
   geomanOverlay?: string
   modal?: OverlayModal
@@ -157,6 +159,7 @@ export default function ClientsPage() {
   const creating = isAdmin && activeModal === 'create'
   const showTrash = isAdmin && activeModal === 'trash'
   const showAudit = isAdmin && activeModal === 'audit'
+  const showUnlinked = isAdmin && activeModal === 'unlinked'
   const bulk: 'sortie' | 'retour' | null =
     isAdmin && activeModal === 'bulk-sortie'
       ? 'sortie'
@@ -300,6 +303,7 @@ export default function ClientsPage() {
   const impayesDossiers = isAdmin ? (stats?.count_impayes_dossiers_1m ?? 0) : 0
   const impayes3m = isAdmin ? (stats?.count_impayes_3m ?? 0) : 0
   const trashTotal = isAdmin ? (stats?.trash_total_count ?? 0) : 0
+  const unlinkedCount = isAdmin ? (stats?.unlinked_dossiers_count ?? 0) : 0
 
   const pickedRows = useMemo(
     () => [...picked.values()].map(item => visibleById.get(item.id) ?? item),
@@ -327,7 +331,7 @@ export default function ClientsPage() {
     }
   }, [rawSelectedId, selectedId, roleLoading, detailQ.isLoading, detailQ.isFetching, detailQ.error, detailQ.data, searchParams, setSearchParams])
 
-  const overlayOpen = Boolean(selectedClient || creating || showBulk || showTrash || showAudit)
+  const overlayOpen = Boolean(selectedClient || creating || showBulk || showTrash || showAudit || showUnlinked)
 
   // Raccourcis : « / » rechercher, ↑/↓ naviguer dans la liste, « N » nouveau client (admin), « V » liste / boîtes, Échap vide la sélection
   useEffect(() => {
@@ -442,6 +446,21 @@ export default function ClientsPage() {
             </div>
           )}
         </section>
+
+        {isAdmin && unlinkedCount > 0 && (
+          <div className="notice-banner" role="status">
+            <Link2 size={17} aria-hidden />
+            <span>
+              <strong>
+                {unlinkedCount} dossier{unlinkedCount > 1 ? 's' : ''} actif{unlinkedCount > 1 ? 's' : ''} non rattaché{unlinkedCount > 1 ? 's' : ''} à une fiche client.
+              </strong>{' '}
+              Associez-{unlinkedCount > 1 ? 'les' : 'le'} pour garantir un lien permanent.
+            </span>
+            <button className="btn-secondary small" onClick={() => openModal('unlinked')}>
+              Rattacher
+            </button>
+          </div>
+        )}
 
         {isAdmin && impayesClients > 0 && !effectiveImpayesOnly && (
           <div className={`alert ${impayes3m > 0 ? '' : 'warn-alert'}`} role="status">
@@ -679,6 +698,12 @@ export default function ClientsPage() {
       {showTrash && <TrashDialog onClose={closeOverlay} />}
       {showAudit && (
         <AuditLogDialog
+          onClose={closeOverlay}
+          onOpenClient={id => openClient(id)}
+        />
+      )}
+      {showUnlinked && (
+        <UnlinkedDossiersDialog
           onClose={closeOverlay}
           onOpenClient={id => openClient(id)}
         />
