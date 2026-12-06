@@ -148,12 +148,44 @@ export function formatError(
     return 'Connexion internet indisponible ou trop lente. Vérifiez votre réseau puis réessayez.'
   }
 
+  // Règles métier Geoman (Étape 6 : Corbeille & verrouillage)
+  if (raw.includes('geoman_dossier_locked')) {
+    return 'Ce dossier est archivé et payé (verrouillé). Déverrouillez-le avec un motif pour le modifier.'
+  }
+  if (raw.includes('geoman_client_has_locked_dossier')) {
+    return "Impossible de mettre ce client à la corbeille : au moins un dossier est verrouillé (archivé et payé). Déverrouillez-le d'abord."
+  }
+  if (raw.includes('geoman_unlock_reason_required')) {
+    return "Indiquez un motif d'au moins 3 caractères pour déverrouiller ce dossier."
+  }
+  if (raw.includes('geoman_retention_not_elapsed')) {
+    return 'Suppression définitive impossible avant 30 jours dans la corbeille.'
+  }
+  if (raw.includes('geoman_parent_client_in_trash')) {
+    return "Le client associé est dans la corbeille. Restaurez d'abord le client."
+  }
+  if (raw.includes('geoman_in_trash_readonly')) {
+    return 'Restaurez cet élément depuis la corbeille avant de le modifier.'
+  }
+  if (raw.includes('geoman_direct_delete_blocked')) {
+    return 'La suppression directe est bloquée. Utilisez la corbeille.'
+  }
+  if (raw.includes('geoman_purge_confirm_required')) {
+    return 'Confirmation explicite requise pour la suppression définitive.'
+  }
+  if (raw.includes('geoman_client_has_active_dossier')) {
+    return 'Ce client possède encore un dossier actif.'
+  }
+  if (raw.includes('geoman_lock_rpc_required') || raw.includes('geoman_trash_rpc_required')) {
+    return "Utilisez les actions prévues dans l'interface pour cette opération."
+  }
+
   if (code === '23505' || raw.includes('duplicate key value')) {
     if (raw.includes('numero')) {
-      return 'Ce n° de classement est déjà attribué à un autre client.'
+      return 'Ce n° de classement est déjà attribué à un autre client (ou réservé dans la corbeille).'
     }
     if (raw.includes('code')) {
-      return 'Ce code client est déjà utilisé par un autre client.'
+      return 'Ce code client est déjà utilisé par un autre client (ou réservé dans la corbeille).'
     }
     if (raw.includes('dossiers')) {
       return 'Ce n° de dossier existe déjà. Choisissez un autre numéro.'
@@ -187,7 +219,7 @@ export function formatError(
     return "Mise à jour de la base de données requise. Contactez l'administrateur."
   }
 
-  if (code === 'PGRST116') {
+  if (code === 'PGRST116' || code === 'P0002') {
     return 'Élément introuvable ou déjà supprimé.'
   }
 

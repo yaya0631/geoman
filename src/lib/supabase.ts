@@ -45,6 +45,11 @@ export type Dossier = {
   archived: boolean
   date_depot?: string | null
   statut_paiement?: StatutPaiement | null
+  is_locked?: boolean
+  verrou_leve?: boolean
+  unlocked_at?: string | null
+  unlocked_by?: string | null
+  unlock_reason?: string | null
   created_at: string
 }
 
@@ -78,6 +83,9 @@ export type ClientsStats = {
   count_impayes_1m: number
   count_impayes_dossiers_1m: number
   count_impayes_3m: number
+  trash_clients_count?: number
+  trash_dossiers_count?: number
+  trash_total_count?: number
 }
 
 export type BoxSummary = {
@@ -109,9 +117,76 @@ export type NextClientSuggestion = {
 
 export type ClientFormCheck = {
   boite_suggeree: number | null
-  numero_pris: { id: string; nom: string } | null
-  code_pris: { id: string; nom: string } | null
+  numero_pris: { id: string; nom: string; in_trash?: boolean } | null
+  code_pris: { id: string; nom: string; in_trash?: boolean } | null
   similar: { id: string; nom: string; adresse: string | null }[]
+}
+
+export type TrashedClient = {
+  id: string
+  nom: string
+  numero: number | null
+  boite: number | null
+  code: string | null
+  adresse: string | null
+  trashed_at: string | null
+  trashed_by: string | null
+  dossiers_count: number
+  can_purge: boolean
+  days_in_trash: number
+  days_remaining: number
+}
+
+export type TrashedDossier = {
+  id: string
+  client_id: string | null
+  client_nom: string | null
+  parent_in_trash: boolean
+  etat: string
+  archived: boolean
+  statut_paiement: StatutPaiement | null
+  date_depot: string | null
+  observations: string | null
+  trashed_at: string | null
+  trashed_by: string | null
+  can_purge: boolean
+  days_in_trash: number
+  days_remaining: number
+}
+
+export type TrashListData = {
+  retention_days: number
+  clients: TrashedClient[]
+  dossiers: TrashedDossier[]
+}
+
+export type AuditAction = 'create' | 'update' | 'trash' | 'restore' | 'purge' | 'unlock' | 'relock'
+export type AuditEntityType = 'client' | 'dossier'
+
+export type AuditChange = {
+  field: string
+  before: string | number | boolean | null
+  after: string | number | boolean | null
+}
+
+export type AuditLogItem = {
+  id: string
+  entity_type: AuditEntityType
+  entity_id: string
+  client_id: string | null
+  entity_label: string | null
+  action: AuditAction
+  changes: AuditChange[]
+  reason: string | null
+  actor_email: string | null
+  created_at: string
+  client_active?: boolean
+  client_in_trash?: boolean
+}
+
+export type AuditLogPage = {
+  total: number
+  items: AuditLogItem[]
 }
 
 export function statutOf(d: Pick<Dossier, 'etat' | 'archived'>): Statut {
