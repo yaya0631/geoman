@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, useLocation, Navigate } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
+import { formatAuthError } from '@/lib/errors'
 import { useAuth } from '@/hooks/useAuth'
 
 export default function LoginPage() {
@@ -21,14 +22,19 @@ export default function LoginPage() {
     e.preventDefault()
     setLoading(true)
     setError('')
-    if (forgot) {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}reset-password` })
-      error ? setError(error.message) : setSent(true)
-    } else {
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
-      error ? setError('Email ou mot de passe incorrect.') : navigate(from, { replace: true })
+    try {
+      if (forgot) {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}reset-password` })
+        error ? setError(formatAuthError(error, 'reset-request')) : setSent(true)
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email, password })
+        error ? setError(formatAuthError(error, 'login')) : navigate(from, { replace: true })
+      }
+    } catch (err) {
+      setError(formatAuthError(err, forgot ? 'reset-request' : 'login'))
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   return (
@@ -48,12 +54,12 @@ export default function LoginPage() {
         ) : (
           <>
             <label className="field"><span>Email</span>
-              <input type="email" required autoFocus autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
+              <input type="email" inputMode="email" required autoFocus autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
             {!forgot && (
               <label className="field"><span>Mot de passe</span>
                 <input type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} /></label>
             )}
-            {error && <div className="error">{error}</div>}
+            {error && <div className="error" role="alert">{error}</div>}
             <button className="btn-primary block" disabled={loading}>
               {loading ? 'Patientez…' : forgot ? 'Envoyer le lien' : 'Se connecter'}
             </button>

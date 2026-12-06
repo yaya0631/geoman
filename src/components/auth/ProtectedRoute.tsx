@@ -7,6 +7,8 @@ export default function ProtectedRoute({ children }: { children: ReactNode }) {
   const location = useLocation()
 
   if (status === 'loading') return <div className="center-screen"><span className="spinner" /></div>
-  if (status === 'unauthenticated') return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  if (status === 'unauthenticated') {
+    return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />
+  }
   return <>{children}</>
 }

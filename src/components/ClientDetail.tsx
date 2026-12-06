@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type HTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import toast from 'react-hot-toast'
-import { AlertTriangle, Archive, ArrowDownToLine, ArrowUpFromLine, MapPin, Phone, Plus, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Archive, ArrowDownToLine, ArrowUpFromLine, ChevronDown, MapPin, Phone, Plus, Trash2, X } from 'lucide-react'
 import { initials, fmtDate } from '@/lib/search'
+import { formatError } from '@/lib/errors'
 import { statutOf, STATUT_LABEL, type Statut } from '@/lib/supabase'
 import { useClientMutations, useDossierMutations, useDossiers, useMouvements, type ClientInput } from '@/hooks/useData'
 import { useDialog } from '@/hooks/useDialog'
@@ -38,8 +39,15 @@ const ETAT: Record<Statut, { etat: string; archived: boolean }> = {
   archive: { etat: 'Termine', archived: true },
 }
 
-function EditableField({ label, value, onSave, multiline, type, placeholder = "—", mono }: {
-  label: string; value: string | null; onSave: (v: string | null) => void; multiline?: boolean; type?: string; placeholder?: string; mono?: boolean
+function EditableField({ label, value, onSave, multiline, type, inputMode, placeholder = "—", mono }: {
+  label: string
+  value: string | null
+  onSave: (v: string | null) => void
+  multiline?: boolean
+  type?: string
+  inputMode?: HTMLAttributes<HTMLInputElement>['inputMode']
+  placeholder?: string
+  mono?: boolean
 }) {
   const [v, setV] = useState(value ?? '')
   useEffect(() => setV(value ?? ''), [value])
@@ -49,7 +57,7 @@ function EditableField({ label, value, onSave, multiline, type, placeholder = "�
       <span>{label}</span>
       {multiline
         ? <textarea rows={3} value={v} onChange={e => setV(e.target.value)} onBlur={commit} placeholder={placeholder} />
-        : <input type={type} className={mono ? "mono" : undefined} value={v} onChange={e => setV(e.target.value)} onBlur={commit}
+        : <input type={type} inputMode={inputMode} className={mono ? "mono" : undefined} value={v} onChange={e => setV(e.target.value)} onBlur={commit}
             onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} placeholder={placeholder} />}
     </label>
   )
@@ -98,10 +106,10 @@ export default function ClientDetail({
     const type = client.en_archive ? 'sortie' : 'retour'
     move.mutate({ ids: [client.id], type, motif: motif.trim() || null }, {
       onSuccess: () => {
-        toast.success(type === 'sortie' ? 'Dossier sorti de l\'archive' : 'Dossier remis en archive')
+        toast.success(type === 'sortie' ? "Dossier sorti de l'archive" : 'Dossier remis en archive')
         setMotif(''); setAskMotif(false)
       },
-      onError: err => toast.error(`Enregistrement impossible. ${(err as Error).message}`),
+      onError: err => toast.error(formatError(err, "Impossible d'enregistrer ce mouvement.")),
     })
   }
   const [adding, setAdding] = useState(false)
@@ -112,7 +120,7 @@ export default function ClientDetail({
   const save = (patch: Partial<ClientInput> & { oldNom?: string }) =>
     update.mutate({ id: client.id, ...patch }, {
       onSuccess: () => toast.success('Enregistré'),
-      onError: err => toast.error(`Enregistrement impossible. ${(err as Error).message}`),
+      onError: err => toast.error(formatError(err, "Impossible d'enregistrer les modifications.")),
     })
 
   const addDossier = async (e: React.FormEvent) => {
@@ -126,19 +134,21 @@ export default function ClientDetail({
       toast.success('Dossier ajouté')
       setAdding(false); setNumero(''); setObjet(''); setStatut('actif')
     } catch (err) {
-      toast.error(`Enregistrement impossible. ${(err as Error).message}`)
+      toast.error(formatError(err, "Impossible d'ajouter ce dossier."))
     }
   }
 
   const changeStatut = (id: string, s: Statut) =>
-    dossierM.update.mutate({ id, ...ETAT[s] }, { onError: err => toast.error((err as Error).message) })
+    dossierM.update.mutate({ id, ...ETAT[s] }, {
+      onError: err => toast.error(formatError(err, 'Impossible de modifier le statut du dossier.')),
+    })
 
   const del = () => {
     if (!isAdmin) return
     if (!confirm(`Supprimer définitivement le client « ${client.nom} » ? Ses dossiers sont conservés.`)) return
     remove.mutate(client.id, {
       onSuccess: () => { toast.success('Client supprimé'); onClose() },
-      onError: err => toast.error((err as Error).message),
+      onError: err => toast.error(formatError(err, 'Impossible de supprimer ce client.')),
     })
   }
 
@@ -175,7 +185,7 @@ export default function ClientDetail({
               {client.en_archive ? <Archive size={18} /> : showLate ? <AlertTriangle size={18} /> : <ArrowUpFromLine size={18} />}
             </span>
             <div className="location-text">
-              <strong>{client.en_archive ? 'Dans l\'archive' : showLate ? `Sorti depuis ${client.joursSorti} jours` : 'Sorti de l\'archive'}</strong>
+              <strong>{client.en_archive ? "Dans l'archive" : showLate ? `Sorti depuis ${client.joursSorti} jours` : "Sorti de l'archive"}</strong>
               <span>
                 {client.en_archive
                   ? <>{client.boite ? `Boîte ${client.boite}` : 'Non rangé'}{client.numero != null && <> · N° <span className="mono">{client.numero}</span></>}</>
@@ -214,12 +224,12 @@ export default function ClientDetail({
           {isAdmin ? (
             <>
               <div className="field-row">
-                <EditableField label="N° de classement" type="number" value={client.numero?.toString() ?? null}
+                <EditableField label="N° de classement" type="number" inputMode="numeric" mono value={client.numero?.toString() ?? null}
                   onSave={v => save({ numero: toInt(v) })} />
-                <EditableField label="Boîte" type="number" value={client.boite?.toString() ?? null}
+                <EditableField label="Boîte" type="number" inputMode="numeric" mono value={client.boite?.toString() ?? null}
                   onSave={v => save({ boite: toInt(v) })} />
               </div>
-              <EditableField label="Code client" value={client.code} onSave={v => save({ code: v })} />
+              <EditableField label="Code client" mono value={client.code} onSave={v => save({ code: v })} />
             </>
           ) : (
             <>
@@ -238,7 +248,7 @@ export default function ClientDetail({
             <>
               <EditableField label="Nom complet" value={client.nom} onSave={v => v && save({ nom: v, oldNom: client.nom })} />
               <div className="field-row">
-                <EditableField label="Téléphone" type="tel" value={client.telephone} onSave={v => save({ telephone: v })} />
+                <EditableField label="Téléphone" type="tel" inputMode="tel" value={client.telephone} onSave={v => save({ telephone: v })} />
                 <EditableField label="Adresse / lieu" value={client.adresse} onSave={v => save({ adresse: v })} />
               </div>
               <EditableField label="Coordonnées GPS / lien Maps" mono value={client.coordonnees}
@@ -285,7 +295,7 @@ export default function ClientDetail({
 
           {client.dossiers.length === 0 && !adding ? (
             <p className="muted small-text">
-              {isAdmin ? 'Aucun dossier pour l\'instant. Ajoutez-en un pour suivre son avancement.' : 'Aucun dossier enregistré.'}
+              {isAdmin ? "Aucun dossier pour l'instant. Ajoutez-en un pour suivre son avancement." : 'Aucun dossier enregistré.'}
             </p>
           ) : (
             <ul className="dossiers">
@@ -296,9 +306,12 @@ export default function ClientDetail({
                     <div className="dossier-top">
                       <span className="mono dossier-id">{d.id}</span>
                       {isAdmin ? (
-                        <select className={`badge-select ${s}`} value={s} onChange={e => changeStatut(d.id, e.target.value as Statut)} aria-label={`Statut du dossier ${d.id}`}>
-                          {(Object.keys(STATUT_LABEL) as Statut[]).map(k => <option key={k} value={k}>{STATUT_LABEL[k]}</option>)}
-                        </select>
+                        <span className={`badge-select-wrap ${s}`}>
+                          <select className={`badge-select ${s}`} value={s} onChange={e => changeStatut(d.id, e.target.value as Statut)} aria-label={`Statut du dossier ${d.id}`}>
+                            {(Object.keys(STATUT_LABEL) as Statut[]).map(k => <option key={k} value={k}>{STATUT_LABEL[k]}</option>)}
+                          </select>
+                          <ChevronDown size={14} className="badge-select-arrow" aria-hidden />
+                        </span>
                       ) : (
                         <span className={`badge ${s}`}>{STATUT_LABEL[s]}</span>
                       )}
@@ -321,13 +334,13 @@ export default function ClientDetail({
                 <ol className="timeline">
                   {mouvementsQ.data!.map(m => (
                     <li key={m.id} className={m.type}>
-                      <strong>{m.type === 'sortie' ? 'Sorti de l\'archive' : 'Remis en archive'}</strong>
+                      <strong>{m.type === 'sortie' ? "Sorti de l'archive" : 'Remis en archive'}</strong>
                       {m.motif && <span>{m.motif}</span>}
                       <span className="muted small-text">{fmtDateTime(m.created_at)}{m.par && ` · ${m.par}`}</span>
                     </li>
                   ))}
                   <li className="origin">
-                    <strong>Classé dans l'archive</strong>
+                    <strong>Classé dans l&apos;archive</strong>
                     <span className="muted small-text">{fmtDate(client.date_archivage ?? client.created_at)}</span>
                   </li>
                 </ol>
