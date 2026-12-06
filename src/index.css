@@ -305,9 +305,6 @@ h1, h2, h3, p { margin: 0; }
 .list-head { display: flex; align-items: center; gap: 6px; margin: 10px 0; }
 .list-head .check { width: 40px; min-height: 36px; padding: 0; align-self: center; }
 .list-head .result-count { flex: 1; margin: 0; }
-.badge.late { display: inline-flex; align-items: center; gap: 4px; background: var(--red-bg); color: var(--red); }
-.location.late { background: var(--red-bg); border-color: color-mix(in srgb, var(--red) 35%, transparent); }
-.location.late .location-icon { background: var(--surface); color: var(--red); }
 .empty-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .shortcuts { margin-top: 28px; text-align: center; font-size: 12.5px; color: var(--ink-3); }
 .shortcuts kbd { font: 500 11.5px var(--mono); color: var(--ink-2); border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; margin: 0 3px 0 10px; }
@@ -619,4 +616,39 @@ h1, h2, h3, p { margin: 0; }
   .trash-item-actions { flex-direction: column; }
   .trash-item-actions > button { width: 100%; min-height: 44px; }
   .inline-confirm-actions > button { flex: 1 1 120px; min-height: 44px; }
+}
+
+/* ---------- Étape 7 : Dossiers non rattachés ---------- */
+.notice-banner {
+  display: flex; align-items: center; gap: 12px; margin-bottom: 14px;
+  padding: 12px 14px 12px 16px; border-radius: var(--radius);
+  background: var(--accent-soft); color: var(--accent); font-size: 14px;
+}
+.notice-banner span { flex: 1; color: var(--ink); text-wrap: pretty; }
+.notice-banner svg { flex: none; }
+
+.unlinked-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.unlinked-card {
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
+}
+.unlinked-picker { display: flex; flex-direction: column; gap: 10px; }
+.unlinked-candidates { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.unlinked-candidate {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px 6px 12px; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--line); transition: border-color .15s, background-color .15s;
+}
+.unlinked-candidate.selected {
+  border-color: var(--accent); background: var(--accent-soft);
+}
+.unlinked-candidate-btn {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+  padding: 4px 0; background: none; border: none; text-align: left;
+}
+.unlinked-candidate-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14.5px; }
+
+@media (max-width: 640px) {
+  .notice-banner { flex-wrap: wrap; }
+  .notice-banner .btn-secondary.small { width: 100%; min-height: 44px; }
 }

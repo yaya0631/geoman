@@ -176,6 +176,9 @@ export function formatError(
   if (raw.includes('geoman_client_has_active_dossier')) {
     return 'Ce client possède encore un dossier actif.'
   }
+  if (raw.includes('geoman_dossier_already_linked')) {
+    return 'Ce dossier est déjà rattaché à un client.'
+  }
   if (raw.includes('geoman_lock_rpc_required') || raw.includes('geoman_trash_rpc_required')) {
     return "Utilisez les actions prévues dans l'interface pour cette opération."
   }

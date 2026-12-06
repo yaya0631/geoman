@@ -18,6 +18,7 @@ import {
   type NextClientSuggestion,
   type StatutPaiement,
   type TrashListData,
+  type UnlinkedDossierItem,
 } from '@/lib/supabase'
 import { toAppError } from '@/lib/errors'
 import type { UserRole } from '@/hooks/useRole'
@@ -33,6 +34,7 @@ const MOUVEMENTS = ['mouvements']
 const TRASH_LIST = ['trash-list']
 const CLIENT_AUDIT_LOG = ['client-audit-log']
 const AUDIT_LOG = ['audit-log']
+const UNLINKED_DOSSIERS = ['unlinked-dossiers']
 
 export const PAGE_SIZE = 60
 export const AUDIT_PAGE_SIZE = 40
@@ -352,6 +354,7 @@ export function useDossierMutations() {
     qc.invalidateQueries({ queryKey: TRASH_LIST })
     qc.invalidateQueries({ queryKey: CLIENT_AUDIT_LOG })
     qc.invalidateQueries({ queryKey: AUDIT_LOG })
+    qc.invalidateQueries({ queryKey: UNLINKED_DOSSIERS })
   }
 
   const create = useMutation({
@@ -413,6 +416,7 @@ export function useTrashMutations() {
     qc.invalidateQueries({ queryKey: ADMIN_SUGGESTIONS })
     qc.invalidateQueries({ queryKey: CLIENT_AUDIT_LOG })
     qc.invalidateQueries({ queryKey: AUDIT_LOG })
+    qc.invalidateQueries({ queryKey: UNLINKED_DOSSIERS })
   }
 
   const restoreClient = useMutation({
@@ -456,4 +460,40 @@ export function useTrashMutations() {
   })
 
   return { restoreClient, restoreDossier, purgeClient, purgeDossier }
+}
+
+// Dossiers actifs non encore rattachés à un client (réservé aux admins)
+export function useUnlinkedDossiers(enabled = false) {
+  return useQuery<UnlinkedDossierItem[]>({
+    queryKey: UNLINKED_DOSSIERS,
+    enabled,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('list_unlinked_dossiers')
+      if (error) throw toAppError(error, 'Impossible de charger les dossiers non rattachés.')
+      return (data ?? []) as UnlinkedDossierItem[]
+    },
+  })
+}
+
+// Rattache un dossier non lié à un client actif (Admin uniquement, audité)
+export function useLinkDossierMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ dossierId, clientId }: { dossierId: string; clientId: string }) => {
+      const { data, error } = await supabase.rpc('link_dossier_to_client', {
+        p_dossier_id: dossierId,
+        p_client_id: clientId,
+      })
+      if (error) throw toAppError(error, 'Impossible de rattacher ce dossier.')
+      return data as { dossier_id: string; client_id: string; client_nom: string }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: UNLINKED_DOSSIERS })
+      qc.invalidateQueries({ queryKey: CLIENTS_STATS })
+      qc.invalidateQueries({ queryKey: CLIENTS_SEARCH })
+      qc.invalidateQueries({ queryKey: CLIENT_DETAIL })
+      qc.invalidateQueries({ queryKey: CLIENT_AUDIT_LOG })
+      qc.invalidateQueries({ queryKey: AUDIT_LOG })
+    },
+  })
 }
