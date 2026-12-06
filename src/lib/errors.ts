@@ -184,7 +184,7 @@ export function formatError(
   }
 
   if (code === 'PGRST202' || code === '42883') {
-    return "Mise à jour de la base de données requise (migration v10). Contactez l'administrateur."
+    return "Mise à jour de la base de données requise. Contactez l'administrateur."
   }
 
   if (code === 'PGRST116') {

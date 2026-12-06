@@ -42,13 +42,13 @@ type SavedFilters = {
   query: string
   filtre: Filtre
   lieu: Lieu
-  retardOnly: boolean
+  impayesOnly: boolean
   boite: number | 'none' | null
   tri: Tri
   vue: Vue
 }
 
-const FILTERS_STORAGE_KEY = 'geoman:filters:v1'
+const FILTERS_STORAGE_KEY = 'geoman:filters:v2'
 const VALID_FILTRES: readonly Filtre[] = ['tous', 'actif', 'instance', 'archive']
 const VALID_LIEUX: readonly Lieu[] = ['tous', 'in', 'out']
 const VALID_TRIS: readonly Tri[] = ['numero', 'boite', 'nom', 'adresse', 'recent']
@@ -59,7 +59,7 @@ const DEFAULT_FILTERS: SavedFilters = {
   query: '',
   filtre: 'tous',
   lieu: 'tous',
-  retardOnly: false,
+  impayesOnly: false,
   boite: null,
   tri: 'numero',
   vue: 'liste',
@@ -80,7 +80,7 @@ function loadSavedFilters(): SavedFilters {
       query: typeof parsed.query === 'string' ? parsed.query : '',
       filtre: VALID_FILTRES.includes(parsed.filtre as Filtre) ? (parsed.filtre as Filtre) : 'tous',
       lieu: VALID_LIEUX.includes(parsed.lieu as Lieu) ? (parsed.lieu as Lieu) : 'tous',
-      retardOnly: parsed.retardOnly === true,
+      impayesOnly: parsed.impayesOnly === true,
       boite,
       tri: VALID_TRIS.includes(parsed.tri as Tri) ? (parsed.tri as Tri) : 'numero',
       vue: VALID_VUES.includes(parsed.vue as Vue) ? (parsed.vue as Vue) : 'liste',
@@ -93,9 +93,6 @@ function loadSavedFilters(): SavedFilters {
 // Jeton propre à cet onglet pour savoir si la fiche/fenêtre a été ouverte depuis Geoman
 // (afin que fermer via X/Échap dépile l'historique sans jamais quitter l'application).
 const SESSION_OVERLAY_TOKEN = Math.random().toString(36).slice(2)
-
-// Un dossier sorti depuis plus de 30 jours est signalé en retard
-export const OVERDUE_DAYS = 30
 
 export default function ClientsPage() {
   const qc = useQueryClient()
@@ -112,7 +109,7 @@ export default function ClientsPage() {
   const [debouncedQuery, setDebouncedQuery] = useState(initialFilters.query)
   const [filtre, setFiltre] = useState<Filtre>(initialFilters.filtre)
   const [lieu, setLieu] = useState<Lieu>(initialFilters.lieu)
-  const [retardOnly, setRetardOnly] = useState(initialFilters.retardOnly)
+  const [impayesOnly, setImpayesOnly] = useState(initialFilters.impayesOnly)
   const [boite, setBoite] = useState<number | 'none' | null>(initialFilters.boite)
   const [tri, setTri] = useState<Tri>(initialFilters.tri)
   const [vue, setVue] = useState<Vue>(initialFilters.vue)
@@ -148,7 +145,7 @@ export default function ClientsPage() {
         ? 'retour'
         : null
 
-  const effectiveRetardOnly = isAdmin && retardOnly
+  const effectiveImpayesOnly = isAdmin && impayesOnly
   const statsQ = useClientsStats(role)
   const searchQ = useClientsSearch(
     role,
@@ -156,7 +153,7 @@ export default function ClientsPage() {
       query: debouncedQuery,
       filtre,
       lieu,
-      retardOnly: effectiveRetardOnly,
+      impayesOnly: effectiveImpayesOnly,
       boite,
       tri,
     },
@@ -204,12 +201,12 @@ export default function ClientsPage() {
   // Persiste les filtres dans la session de l'onglet (utile après un retour d'appel ou de Google Maps)
   useEffect(() => {
     try {
-      const payload: SavedFilters = { query, filtre, lieu, retardOnly, boite, tri, vue }
+      const payload: SavedFilters = { query, filtre, lieu, impayesOnly, boite, tri, vue }
       sessionStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(payload))
     } catch {
       // Stockage indisponible (navigation privée stricte)
     }
-  }, [query, filtre, lieu, retardOnly, boite, tri, vue])
+  }, [query, filtre, lieu, impayesOnly, boite, tri, vue])
 
   // Focus automatique uniquement sur ordinateur (évite d'ouvrir le clavier sur téléphone/tablette)
   useEffect(() => {
@@ -222,7 +219,7 @@ export default function ClientsPage() {
     if (!isAdmin) {
       setPicked(new Map())
       setPrinting(false)
-      setRetardOnly(false)
+      setImpayesOnly(false)
     }
   }, [isAdmin])
 
@@ -280,7 +277,9 @@ export default function ClientsPage() {
     archive: stats?.count_archive ?? 0,
   }
   const sortis = stats?.count_sortis ?? 0
-  const enRetard = isAdmin ? (stats?.count_en_retard ?? 0) : 0
+  const impayesClients = isAdmin ? (stats?.count_impayes_1m ?? 0) : 0
+  const impayesDossiers = isAdmin ? (stats?.count_impayes_dossiers_1m ?? 0) : 0
+  const impayes3m = isAdmin ? (stats?.count_impayes_3m ?? 0) : 0
 
   const pickedRows = useMemo(
     () => [...picked.values()].map(item => visibleById.get(item.id) ?? item),
@@ -372,8 +371,8 @@ export default function ClientsPage() {
   const statsLoading = roleLoading || (statsQ.isLoading && !stats)
   const listLoading = roleLoading || (searchQ.isLoading && !searchQ.data)
   const listError = searchQ.error || statsQ.error
-  const hasFilters = filtre !== 'tous' || lieu !== 'tous' || retardOnly || boite !== null
-  const resetFilters = () => { setFiltre('tous'); setLieu('tous'); setRetardOnly(false); setBoite(null); setQuery('') }
+  const hasFilters = filtre !== 'tous' || lieu !== 'tous' || effectiveImpayesOnly || boite !== null
+  const resetFilters = () => { setFiltre('tous'); setLieu('tous'); setImpayesOnly(false); setBoite(null); setQuery('') }
 
   return (
     <div className="shell">
@@ -417,14 +416,19 @@ export default function ClientsPage() {
           )}
         </section>
 
-        {isAdmin && enRetard > 0 && !retardOnly && (
-          <div className="alert" role="status">
+        {isAdmin && impayesClients > 0 && !effectiveImpayesOnly && (
+          <div className={`alert ${impayes3m > 0 ? '' : 'warn-alert'}`} role="status">
             <AlertTriangle size={18} aria-hidden />
             <span>
-              <strong>{enRetard} dossier{enRetard > 1 ? 's' : ''} sorti{enRetard > 1 ? 's' : ''} depuis plus de {OVERDUE_DAYS} jours.</strong>{' '}
-              Pensez à {enRetard > 1 ? 'les' : 'le'} récupérer.
+              <strong>
+                {impayesDossiers} dossier{impayesDossiers > 1 ? 's' : ''} en attente d&apos;acompte depuis plus d&apos;1 mois
+                {impayes3m > 0 ? ` (dont ${impayes3m} client${impayes3m > 1 ? 's' : ''} au-delà de 3 mois)` : ''}.
+              </strong>{' '}
+              Contactez le client ou retirez le dossier.
             </span>
-            <button className="btn-secondary small" onClick={() => { setRetardOnly(true); setVue('liste') }}>Voir les retards</button>
+            <button className="btn-secondary small" onClick={() => { setImpayesOnly(true); setVue('liste') }}>
+              Voir les impayés
+            </button>
           </div>
         )}
 
@@ -468,11 +472,15 @@ export default function ClientsPage() {
           </div>
         </div>
 
-        {(retardOnly || boite !== null) && (
+        {(effectiveImpayesOnly || boite !== null) && (
           <div className="active-filters">
-            {retardOnly && (
-              <button className="filter-tag warn-tag" onClick={() => setRetardOnly(false)} aria-label="Retirer le filtre En retard">
-                En retard (+{OVERDUE_DAYS} j) <X size={13} aria-hidden />
+            {effectiveImpayesOnly && (
+              <button
+                className={`filter-tag ${impayes3m > 0 ? 'warn-tag' : 'amber-tag'}`}
+                onClick={() => setImpayesOnly(false)}
+                aria-label="Retirer le filtre En attente d'acompte"
+              >
+                En attente d&apos;acompte (+1 mois) <X size={13} aria-hidden />
               </button>
             )}
             {boite !== null && (
@@ -523,9 +531,9 @@ export default function ClientsPage() {
                 {totalFiltered} résultat{totalFiltered > 1 ? 's' : ''}
                 {searchQ.isFetching && !searchQ.isFetchingNextPage ? ' · Mise à jour…' : ''}
               </p>
-              <select className="sort" value={retardOnly ? 'retard' : tri} disabled={retardOnly}
+              <select className="sort" value={effectiveImpayesOnly ? 'impayes' : tri} disabled={effectiveImpayesOnly}
                 onChange={e => setTri(e.target.value as Tri)} aria-label="Trier par">
-                {retardOnly && <option value="retard">Plus anciennes sorties</option>}
+                {effectiveImpayesOnly && <option value="impayes">Plus anciens dépôts impayés</option>}
                 <option value="numero">N° de classement</option>
                 <option value="boite">Boîte</option>
                 <option value="nom">Nom (A → Z)</option>
@@ -534,37 +542,52 @@ export default function ClientsPage() {
               </select>
             </div>
             <ul className="list" ref={listRef}>
-              {visible.map(r => (
-                <li key={r.id} className={`row-wrap ${selectedId === r.id ? 'active' : ''} ${picked.has(r.id) ? 'picked' : ''}`}>
-                  {isAdmin && (
-                    <label className="check">
-                      <input type="checkbox" checked={picked.has(r.id)} onChange={() => togglePick(r)} aria-label={`Sélectionner ${r.nom}`} />
-                    </label>
-                  )}
-                  <button className="row" onClick={() => openClient(r.id)}>
-                    <span className="file-no">
-                      <span className="num">{r.numero ?? '—'}</span>
-                      <span className="file-box">{r.boite ? `B${r.boite}` : 'Non rangé'}</span>
-                    </span>
-                    <span className="row-main">
-                      <span className="row-name"><span className="truncate">{r.nom}</span>{r.code && <span className="row-code mono">{r.code}</span>}</span>
-                      <span className="row-sub">{r.adresse || 'Adresse non renseignée'}{r.telephone && <> · <span className="num">{r.telephone}</span></>}</span>
-                    </span>
-                    <span className="row-meta">
-                      <span className="row-badges">
-                        {!r.en_archive && (
-                          <span className={`badge ${r.en_retard ? 'late' : 'out'}`} title={r.sorti_le ? `Sorti le ${fmtDate(r.sorti_le)}` : undefined}>
-                            {r.en_retard ? <AlertTriangle size={12} aria-hidden /> : <ArrowUpFromLine size={12} aria-hidden />}
-                            {r.en_retard ? `Sorti · ${r.jours_sorti} j` : 'Sorti'}
-                          </span>
-                        )}
-                        {r.statut && <span className={`badge ${r.statut}`}>{STATUT_LABEL[r.statut]}</span>}
+              {visible.map(r => {
+                const sortieTitle = [
+                  r.sorti_pris_par ? `Pris par ${r.sorti_pris_par}` : null,
+                  r.sorti_le ? `Sorti le ${fmtDate(r.sorti_le)}` : null,
+                ].filter(Boolean).join(' · ') || undefined
+                return (
+                  <li key={r.id} className={`row-wrap ${selectedId === r.id ? 'active' : ''} ${picked.has(r.id) ? 'picked' : ''}`}>
+                    {isAdmin && (
+                      <label className="check">
+                        <input type="checkbox" checked={picked.has(r.id)} onChange={() => togglePick(r)} aria-label={`Sélectionner ${r.nom}`} />
+                      </label>
+                    )}
+                    <button className="row" onClick={() => openClient(r.id)}>
+                      <span className="file-no">
+                        <span className="num">{r.numero ?? '—'}</span>
+                        <span className="file-box">{r.boite ? `B${r.boite}` : 'Non rangé'}</span>
                       </span>
-                      <span className="row-count">{r.dossiers_count} dossier{r.dossiers_count > 1 ? 's' : ''}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
+                      <span className="row-main">
+                        <span className="row-name"><span className="truncate">{r.nom}</span>{r.code && <span className="row-code mono">{r.code}</span>}</span>
+                        <span className="row-sub">{r.adresse || 'Adresse non renseignée'}{r.telephone && <> · <span className="num">{r.telephone}</span></>}</span>
+                      </span>
+                      <span className="row-meta">
+                        <span className="row-badges">
+                          {isAdmin && r.impayes_1m_count > 0 && (
+                            <span
+                              className={`badge ${r.impayes_3m_count > 0 ? 'unpaid-3m' : 'unpaid'}`}
+                              title={r.oldest_unpaid_depot ? `Déposé le ${fmtDate(r.oldest_unpaid_depot)} (${r.oldest_unpaid_days ?? 0} j)` : undefined}
+                            >
+                              <AlertTriangle size={12} aria-hidden />
+                              {r.impayes_3m_count > 0 ? 'Non payé · +3 mois' : `Non payé · ${r.oldest_unpaid_days ?? 30} j`}
+                            </span>
+                          )}
+                          {!r.en_archive && (
+                            <span className="badge out" title={isAdmin ? sortieTitle : undefined}>
+                              <ArrowUpFromLine size={12} aria-hidden />
+                              Sorti
+                            </span>
+                          )}
+                          {r.statut && <span className={`badge ${r.statut}`}>{STATUT_LABEL[r.statut]}</span>}
+                        </span>
+                        <span className="row-count">{r.dossiers_count} dossier{r.dossiers_count > 1 ? 's' : ''}</span>
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
             {searchQ.hasNextPage && remaining > 0 && (
               <button className="btn-secondary more" disabled={searchQ.isFetchingNextPage} onClick={() => searchQ.fetchNextPage()}>
@@ -600,6 +623,7 @@ export default function ClientsPage() {
           dossiersLoading={dossiersLoading}
           dossiersError={detailQ.error}
           onRetryDossiers={() => detailQ.refetch()}
+          emprunteurs={suggestionsQ.data?.emprunteurs ?? []}
           motifs={suggestionsQ.data?.motifs ?? []}
           objets={suggestionsQ.data?.objets ?? []}
           isAdmin={isAdmin}
@@ -615,8 +639,14 @@ export default function ClientsPage() {
         />
       )}
       {showBulk && bulk && (
-        <BulkMoveDialog type={bulk} clients={pickedRows} motifs={suggestionsQ.data?.motifs ?? []}
-          onClose={closeOverlay} onDone={() => { setPicked(new Map()); closeOverlay() }} />
+        <BulkMoveDialog
+          type={bulk}
+          clients={pickedRows}
+          emprunteurs={suggestionsQ.data?.emprunteurs ?? []}
+          motifs={suggestionsQ.data?.motifs ?? []}
+          onClose={closeOverlay}
+          onDone={() => { setPicked(new Map()); closeOverlay() }}
+        />
       )}
       {isAdmin && printing && <PrintLabels clients={pickedRows} onDone={() => setPrinting(false)} />}
     </div>

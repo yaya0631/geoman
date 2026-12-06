@@ -24,12 +24,16 @@ export type Mouvement = {
   id: string
   client_id: string
   type: 'sortie' | 'retour'
+  pris_par: string | null
   motif: string | null
   par: string | null
   created_at: string
 }
 
 export const CLIENT_COLS = 'id, nom, telephone, adresse, coordonnees, observation, code, numero, boite, date_archivage, en_archive, created_at'
+
+export type Statut = 'actif' | 'instance' | 'archive'
+export type StatutPaiement = 'non_paye' | 'acompte' | 'paye'
 
 export type Dossier = {
   id: string
@@ -39,17 +43,20 @@ export type Dossier = {
   etat: string
   observations: string | null
   archived: boolean
+  date_depot?: string | null
+  statut_paiement?: StatutPaiement | null
   created_at: string
 }
-
-export type Statut = 'actif' | 'instance' | 'archive'
 
 export type ClientListItem = Client & {
   statut: Statut | null
   dossiers_count: number
   sorti_le: string | null
-  jours_sorti: number | null
-  en_retard: boolean
+  sorti_pris_par: string | null
+  impayes_1m_count: number
+  impayes_3m_count: number
+  oldest_unpaid_depot: string | null
+  oldest_unpaid_days: number | null
 }
 
 export type ClientDetailData = ClientListItem & {
@@ -68,7 +75,9 @@ export type ClientsStats = {
   count_instance: number
   count_archive: number
   count_sortis: number
-  count_en_retard: number
+  count_impayes_1m: number
+  count_impayes_dossiers_1m: number
+  count_impayes_3m: number
 }
 
 export type BoxSummary = {
@@ -90,6 +99,7 @@ export type BoxesSummaryData = {
 export type AdminSuggestions = {
   motifs: string[]
   objets: string[]
+  emprunteurs: string[]
 }
 
 export type NextClientSuggestion = {
@@ -114,4 +124,10 @@ export const STATUT_LABEL: Record<Statut, string> = {
   actif: 'En cours',
   instance: 'En instance',
   archive: 'Archivé',
+}
+
+export const PAIEMENT_LABEL: Record<StatutPaiement, string> = {
+  non_paye: 'Non payé',
+  acompte: 'Acompte 50 %',
+  paye: 'Payé',
 }

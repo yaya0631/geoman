@@ -4,10 +4,17 @@ import toast from 'react-hot-toast'
 import { AlertTriangle, Archive, ArrowDownToLine, ArrowUpFromLine, ChevronDown, MapPin, Phone, Plus, Trash2, X } from 'lucide-react'
 import { initials, fmtDate } from '@/lib/search'
 import { formatError } from '@/lib/errors'
-import { statutOf, STATUT_LABEL, type ClientListItem, type Dossier, type Statut } from '@/lib/supabase'
+import {
+  PAIEMENT_LABEL,
+  STATUT_LABEL,
+  statutOf,
+  type ClientListItem,
+  type Dossier,
+  type Statut,
+  type StatutPaiement,
+} from '@/lib/supabase'
 import { useClientMutations, useDossierMutations, useMouvements, type ClientInput } from '@/hooks/useData'
 import { useDialog } from '@/hooks/useDialog'
-import { OVERDUE_DAYS } from '@/pages/ClientsPage'
 
 const MAPS_HOSTS = new Set(["maps.app.goo.gl", "goo.gl", "maps.google.com", "www.google.com", "google.com"])
 function mapsUrl(adresse: string): string {
@@ -31,6 +38,33 @@ function mapsUrl(adresse: string): string {
 
 const fmtDateTime = (d: string) =>
   new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+function todayLocalISO(): string {
+  const d = new Date()
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function unpaidNotice(d: Dossier): { days: number; over3m: boolean } | null {
+  if (d.statut_paiement !== 'non_paye') return null
+  if (statutOf(d) === 'archive') return null
+  const raw = d.date_depot || d.created_at.slice(0, 10)
+  const parts = raw.split('-').map(Number)
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null
+  const depot = new Date(parts[0], parts[1] - 1, parts[2])
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const cut1m = new Date(today)
+  cut1m.setMonth(cut1m.getMonth() - 1)
+  if (depot > cut1m) return null
+  const cut3m = new Date(today)
+  cut3m.setMonth(cut3m.getMonth() - 3)
+  const days = Math.max(0, Math.floor((today.getTime() - depot.getTime()) / 86_400_000))
+  return { days, over3m: depot <= cut3m }
+}
+
 const toInt = (v: string | null) => {
   if (!v || !/^\d+$/.test(v)) return null
   const n = Number(v)
@@ -42,6 +76,8 @@ const ETAT: Record<Statut, { etat: string; archived: boolean }> = {
   instance: { etat: 'En attente', archived: false },
   archive: { etat: 'Termine', archived: true },
 }
+
+const PAIEMENT_OPTIONS: StatutPaiement[] = ['non_paye', 'acompte', 'paye']
 
 function EditableField({ label, value, onSave, multiline, type, inputMode, placeholder = "—", mono }: {
   label: string
@@ -83,6 +119,7 @@ export default function ClientDetail({
   dossiersLoading = false,
   dossiersError = null,
   onRetryDossiers,
+  emprunteurs,
   motifs,
   objets,
   isAdmin,
@@ -93,6 +130,7 @@ export default function ClientDetail({
   dossiersLoading?: boolean
   dossiersError?: unknown
   onRetryDossiers?: () => void
+  emprunteurs: string[]
   motifs: string[]
   objets: string[]
   isAdmin: boolean
@@ -102,26 +140,39 @@ export default function ClientDetail({
   const { update, remove, move } = useClientMutations()
   const dossierM = useDossierMutations()
   const mouvementsQ = useMouvements(client.id, isAdmin)
+  const [prisPar, setPrisPar] = useState('')
   const [motif, setMotif] = useState('')
-  const [askMotif, setAskMotif] = useState(false)
+  const [askMove, setAskMove] = useState(false)
   const lastOut = isAdmin ? mouvementsQ.data?.find(m => m.type === 'sortie') : undefined
+  const lastPrisPar = lastOut?.pris_par ?? client.sorti_pris_par
 
   const toggleArchive = (e?: React.FormEvent) => {
     e?.preventDefault()
     if (!isAdmin) return
     const type = client.en_archive ? 'sortie' : 'retour'
-    move.mutate({ ids: [client.id], type, motif: motif.trim() || null }, {
-      onSuccess: () => {
-        toast.success(type === 'sortie' ? "Dossier sorti de l'archive" : 'Dossier remis en archive')
-        setMotif(''); setAskMotif(false)
+    move.mutate(
+      {
+        ids: [client.id],
+        type,
+        prisPar: type === 'sortie' ? (prisPar.trim() || null) : null,
+        motif: motif.trim() || null,
       },
-      onError: err => toast.error(formatError(err, "Impossible d'enregistrer ce mouvement.")),
-    })
+      {
+        onSuccess: () => {
+          toast.success(type === 'sortie' ? "Dossier sorti de l'archive" : 'Dossier remis en archive')
+          setPrisPar(''); setMotif(''); setAskMove(false)
+        },
+        onError: err => toast.error(formatError(err, "Impossible d'enregistrer ce mouvement.")),
+      },
+    )
   }
+
   const [adding, setAdding] = useState(false)
   const [numero, setNumero] = useState('')
   const [objet, setObjet] = useState('')
   const [statut, setStatut] = useState<Statut>('actif')
+  const [dateDepot, setDateDepot] = useState(todayLocalISO)
+  const [statutPaiement, setStatutPaiement] = useState<StatutPaiement>('non_paye')
 
   const save = (patch: Partial<ClientInput> & { oldNom?: string }) =>
     update.mutate({ id: client.id, ...patch }, {
@@ -140,10 +191,17 @@ export default function ClientDetail({
         nom: client.nom,
         endroit: client.adresse,
         observations: objet.trim() || null,
+        date_depot: dateDepot || null,
+        statut_paiement: statutPaiement,
         ...ETAT[statut],
       })
       toast.success('Dossier ajouté')
-      setAdding(false); setNumero(''); setObjet(''); setStatut('actif')
+      setAdding(false)
+      setNumero('')
+      setObjet('')
+      setStatut('actif')
+      setDateDepot(todayLocalISO())
+      setStatutPaiement('non_paye')
     } catch (err) {
       toast.error(formatError(err, "Impossible d'ajouter ce dossier."))
     }
@@ -154,6 +212,18 @@ export default function ClientDetail({
       onError: err => toast.error(formatError(err, 'Impossible de modifier le statut du dossier.')),
     })
 
+  const changePaiement = (id: string, p: StatutPaiement) =>
+    dossierM.update.mutate({ id, statut_paiement: p }, {
+      onSuccess: () => toast.success(`Paiement : ${PAIEMENT_LABEL[p]}`),
+      onError: err => toast.error(formatError(err, 'Impossible de modifier le paiement du dossier.')),
+    })
+
+  const changeDateDepot = (id: string, nextDate: string) =>
+    dossierM.update.mutate({ id, date_depot: nextDate || null }, {
+      onSuccess: () => toast.success('Date de dépôt enregistrée'),
+      onError: err => toast.error(formatError(err, 'Impossible de modifier la date de dépôt.')),
+    })
+
   const del = () => {
     if (!isAdmin) return
     if (!confirm(`Supprimer définitivement le client « ${client.nom} » ? Ses dossiers sont conservés.`)) return
@@ -162,8 +232,6 @@ export default function ClientDetail({
       onError: err => toast.error(formatError(err, 'Impossible de supprimer ce client.')),
     })
   }
-
-  const showLate = isAdmin && client.en_retard
 
   return createPortal(
     <div className="overlay drawer-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
@@ -190,39 +258,56 @@ export default function ClientDetail({
             : <span className="btn-secondary disabled" aria-disabled="true"><MapPin size={15} aria-hidden /> Pas de coordonnées</span>}
         </div>
 
-        <section className={`location ${client.en_archive ? 'in' : showLate ? 'late' : 'out'}`} aria-live="polite">
+        <section className={`location ${client.en_archive ? 'in' : 'out'}`} aria-live="polite">
           <div className="location-top">
             <span className="location-icon" aria-hidden>
-              {client.en_archive ? <Archive size={18} /> : showLate ? <AlertTriangle size={18} /> : <ArrowUpFromLine size={18} />}
+              {client.en_archive ? <Archive size={18} /> : <ArrowUpFromLine size={18} />}
             </span>
             <div className="location-text">
-              <strong>{client.en_archive ? "Dans l'archive" : showLate ? `Sorti depuis ${client.jours_sorti} jours` : "Sorti de l'archive"}</strong>
+              <strong>{client.en_archive ? "Dans l'archive" : "Sorti de l'archive"}</strong>
               <span>
                 {client.en_archive
                   ? <>{client.boite ? `Boîte ${client.boite}` : 'Non rangé'}{client.numero != null && <> · N° <span className="mono">{client.numero}</span></>}</>
                   : isAdmin
-                    ? (lastOut ? <>{client.en_retard ? `Plus de ${OVERDUE_DAYS} jours. ` : ''}Sorti le {fmtDateTime(lastOut.created_at)}{lastOut.motif && ` — ${lastOut.motif}`}</> : 'Date de sortie inconnue')
+                    ? (
+                      <>
+                        {lastPrisPar && <>Pris par <strong>{lastPrisPar}</strong> · </>}
+                        {lastOut
+                          ? <>Sorti le {fmtDateTime(lastOut.created_at)}{lastOut.motif && ` — ${lastOut.motif}`}</>
+                          : client.sorti_le
+                            ? <>Sorti le {fmtDateTime(client.sorti_le)}</>
+                            : 'Date de sortie inconnue'}
+                      </>
+                    )
                     : <>{client.boite ? `Boîte ${client.boite}` : 'Non rangé'}{client.numero != null && <> · N° <span className="mono">{client.numero}</span></>}</>}
               </span>
             </div>
           </div>
-          {isAdmin && (askMotif ? (
+          {isAdmin && (askMove ? (
             <form className="location-form" onSubmit={toggleArchive}>
+              {client.en_archive && (
+                <label className="field">
+                  <span>Pris par</span>
+                  <input autoFocus value={prisPar} onChange={e => setPrisPar(e.target.value)} list="emprunteurs"
+                    placeholder="Ex. Karim, M. Benali, brigade terrain…" />
+                  <datalist id="emprunteurs">{emprunteurs.map(p => <option key={p} value={p} />)}</datalist>
+                </label>
+              )}
               <label className="field">
-                <span>{client.en_archive ? 'Motif de sortie' : 'Remarque au retour'} <span className="optional">facultatif</span></span>
-                <input autoFocus value={motif} onChange={e => setMotif(e.target.value)} list="motifs"
-                  placeholder={client.en_archive ? 'Ex. Remis au client, dépôt cadastre…' : 'Ex. Complet, pièces ajoutées…'} />
+                <span>{client.en_archive ? 'Note / motif' : 'Remarque au retour'} <span className="optional">facultatif</span></span>
+                <input autoFocus={!client.en_archive} value={motif} onChange={e => setMotif(e.target.value)} list="motifs"
+                  placeholder={client.en_archive ? 'Ex. Dépôt cadastre, remis au client…' : 'Ex. Complet, pièces ajoutées…'} />
                 <datalist id="motifs">{motifs.map(m => <option key={m} value={m} />)}</datalist>
               </label>
               <div className="modal-foot">
-                <button type="button" className="btn-secondary" onClick={() => { setAskMotif(false); setMotif('') }}>Annuler</button>
+                <button type="button" className="btn-secondary" onClick={() => { setAskMove(false); setPrisPar(''); setMotif('') }}>Annuler</button>
                 <button type="submit" className="btn-primary" disabled={move.isPending}>
-                  {client.en_archive ? 'Confirmer la sortie' : 'Confirmer le retour'}
+                  {move.isPending ? 'Enregistrement…' : client.en_archive ? 'Confirmer la sortie' : 'Confirmer le retour'}
                 </button>
               </div>
             </form>
           ) : (
-            <button className={client.en_archive ? 'btn-secondary' : 'btn-primary'} onClick={() => setAskMotif(true)}>
+            <button className={client.en_archive ? 'btn-secondary' : 'btn-primary'} onClick={() => setAskMove(true)}>
               {client.en_archive
                 ? <><ArrowUpFromLine size={16} /> Sortir le dossier</>
                 : <><ArrowDownToLine size={16} /> Remettre en archive</>}
@@ -294,6 +379,14 @@ export default function ClientDetail({
                     {(Object.keys(STATUT_LABEL) as Statut[]).map(s => <option key={s} value={s}>{STATUT_LABEL[s]}</option>)}
                   </select></label>
               </div>
+              <div className="field-row">
+                <label className="field"><span>Date de dépôt</span>
+                  <input type="date" value={dateDepot} onChange={e => setDateDepot(e.target.value)} /></label>
+                <label className="field"><span>Paiement</span>
+                  <select value={statutPaiement} onChange={e => setStatutPaiement(e.target.value as StatutPaiement)}>
+                    {PAIEMENT_OPTIONS.map(p => <option key={p} value={p}>{PAIEMENT_LABEL[p]}</option>)}
+                  </select></label>
+              </div>
               <label className="field"><span>Objet / note</span>
                 <input value={objet} onChange={e => setObjet(e.target.value)} placeholder="Ex. Établissement EDD" list="objets" />
                 <datalist id="objets">{objets.map(o => <option key={o} value={o} />)}</datalist></label>
@@ -319,23 +412,56 @@ export default function ClientDetail({
             <ul className="dossiers">
               {dossiers.map(d => {
                 const s = statutOf(d)
+                const p: StatutPaiement = d.statut_paiement ?? 'paye'
+                const unpaid = isAdmin ? unpaidNotice(d) : null
                 return (
                   <li key={d.id} className="dossier">
                     <div className="dossier-top">
                       <span className="mono dossier-id">{d.id}</span>
                       {isAdmin ? (
-                        <span className={`badge-select-wrap ${s}`}>
-                          <select className={`badge-select ${s}`} value={s} onChange={e => changeStatut(d.id, e.target.value as Statut)} aria-label={`Statut du dossier ${d.id}`}>
-                            {(Object.keys(STATUT_LABEL) as Statut[]).map(k => <option key={k} value={k}>{STATUT_LABEL[k]}</option>)}
-                          </select>
-                          <ChevronDown size={14} className="badge-select-arrow" aria-hidden />
-                        </span>
+                        <div className="dossier-pills">
+                          <span className={`badge-select-wrap ${s}`}>
+                            <select className={`badge-select ${s}`} value={s} onChange={e => changeStatut(d.id, e.target.value as Statut)} aria-label={`Statut du dossier ${d.id}`}>
+                              {(Object.keys(STATUT_LABEL) as Statut[]).map(k => <option key={k} value={k}>{STATUT_LABEL[k]}</option>)}
+                            </select>
+                            <ChevronDown size={14} className="badge-select-arrow" aria-hidden />
+                          </span>
+                          <span className={`badge-select-wrap ${p}`}>
+                            <select className={`badge-select ${p}`} value={p} onChange={e => changePaiement(d.id, e.target.value as StatutPaiement)} aria-label={`Paiement du dossier ${d.id}`}>
+                              {PAIEMENT_OPTIONS.map(k => <option key={k} value={k}>{PAIEMENT_LABEL[k]}</option>)}
+                            </select>
+                            <ChevronDown size={14} className="badge-select-arrow" aria-hidden />
+                          </span>
+                        </div>
                       ) : (
                         <span className={`badge ${s}`}>{STATUT_LABEL[s]}</span>
                       )}
                     </div>
                     {isAdmin && d.observations && <p className="dossier-obs">{d.observations}</p>}
-                    <span className="muted small-text">{d.endroit ? `${d.endroit} · ` : ''}{fmtDate(d.created_at)}</span>
+                    {isAdmin && unpaid && (
+                      <p className={`dossier-unpaid ${unpaid.over3m ? 'over3m' : ''}`}>
+                        <AlertTriangle size={13} aria-hidden />
+                        En attente d&apos;acompte depuis {unpaid.days} jour{unpaid.days > 1 ? 's' : ''}
+                        {unpaid.over3m ? ' (+3 mois)' : ''}
+                      </p>
+                    )}
+                    {isAdmin ? (
+                      <div className="dossier-meta">
+                        <label className="depot-inline">
+                          <span className="muted small-text">Dépôt :</span>
+                          <input
+                            type="date"
+                            className="date-inline"
+                            value={d.date_depot ?? ''}
+                            onChange={e => changeDateDepot(d.id, e.target.value)}
+                            aria-label={`Date de dépôt du dossier ${d.id}`}
+                          />
+                        </label>
+                        {d.endroit && <span className="muted small-text">{d.endroit}</span>}
+                      </div>
+                    ) : (
+                      <span className="muted small-text">{d.endroit ? `${d.endroit} · ` : ''}{fmtDate(d.created_at)}</span>
+                    )}
                   </li>
                 )
               })}
@@ -353,8 +479,9 @@ export default function ClientDetail({
                   {mouvementsQ.data!.map(m => (
                     <li key={m.id} className={m.type}>
                       <strong>{m.type === 'sortie' ? "Sorti de l'archive" : 'Remis en archive'}</strong>
+                      {m.pris_par && <span className="timeline-borrower">Pris par : {m.pris_par}</span>}
                       {m.motif && <span>{m.motif}</span>}
-                      <span className="muted small-text">{fmtDateTime(m.created_at)}{m.par && ` · ${m.par}`}</span>
+                      <span className="muted small-text">{fmtDateTime(m.created_at)}{m.par && ` · saisi par ${m.par}`}</span>
                     </li>
                   ))}
                   <li className="origin">
