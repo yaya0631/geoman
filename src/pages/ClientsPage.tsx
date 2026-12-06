@@ -263,7 +263,7 @@ export default function ClientsPage() {
     setExporting(true)
     try {
       const n = await exportDatabase()
-      toast.success(`Export terminé : ${n.clients} clients, ${n.dossiers} dossiers, ${n.mouvements} mouvements`)
+      toast.success(`Export terminé : ${n.clients} clients, ${n.dossiers} dossiers, ${n.mouvements} mouvements`)
     } catch (err) {
       toast.error(formatError(err, 'Export impossible. Vérifiez votre connexion puis réessayez.'))
     } finally {
@@ -403,7 +403,7 @@ export default function ClientsPage() {
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark" aria-hidden>
-            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>
+            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
           </span>
           <span className="brand-name">Geoman</span>
         </div>
@@ -415,7 +415,7 @@ export default function ClientsPage() {
           )}
           {session?.user.email && <span className="user-email">{session.user.email}</span>}
           <button className="btn-ghost icon" aria-label="Se déconnecter" title="Se déconnecter" onClick={signOut}>
-            <LogOut size={17} aria-hidden />
+            <LogOut size={16} strokeWidth={1.5} aria-hidden />
           </button>
         </div>
       </header>
@@ -430,18 +430,20 @@ export default function ClientsPage() {
           </div>
           {isAdmin && (
             <div className="hero-actions">
-              <button className="btn-secondary" onClick={() => openModal('audit')} title="Journal des modifications du bureau">
-                <History size={16} aria-hidden /> Journal
-              </button>
-              <button className="btn-secondary" onClick={() => openModal('trash')} title="Éléments supprimés (récupérables 30 jours)">
-                <Trash2 size={16} aria-hidden /> Corbeille
-                {trashTotal > 0 && <span className="btn-count">{trashTotal}</span>}
-              </button>
-              <button className="btn-secondary" onClick={runExport} disabled={exporting || statsLoading}>
-                <Download size={16} aria-hidden /> {exporting ? 'Export en cours…' : 'Exporter en CSV'}
-              </button>
-              <button className="btn-primary fab" onClick={() => openModal('create')} title="Raccourci : N">
-                <Plus size={17} aria-hidden /> Nouveau client
+              <div className="hero-utilities">
+                <button className="btn-utility" onClick={() => openModal('audit')} title="Journal des modifications du bureau">
+                  <History size={16} strokeWidth={1.5} aria-hidden /> Journal
+                </button>
+                <button className="btn-utility" onClick={() => openModal('trash')} title="Éléments supprimés (récupérables 30 jours)">
+                  <Trash2 size={16} strokeWidth={1.5} aria-hidden /> Corbeille
+                  {trashTotal > 0 && <span className="btn-count">{trashTotal}</span>}
+                </button>
+                <button className="btn-utility" onClick={runExport} disabled={exporting || statsLoading}>
+                  <Download size={16} strokeWidth={1.5} aria-hidden /> {exporting ? 'Export en cours…' : 'Exporter en CSV'}
+                </button>
+              </div>
+              <button className="btn-primary fab" onClick={() => openModal('create')} title="Raccourci : N">
+                <Plus size={16} strokeWidth={1.5} aria-hidden /> Nouveau client
               </button>
             </div>
           )}
@@ -449,7 +451,7 @@ export default function ClientsPage() {
 
         {isAdmin && unlinkedCount > 0 && (
           <div className="notice-banner" role="status">
-            <Link2 size={17} aria-hidden />
+            <Link2 size={16} strokeWidth={1.5} aria-hidden />
             <span>
               <strong>
                 {unlinkedCount} dossier{unlinkedCount > 1 ? 's' : ''} actif{unlinkedCount > 1 ? 's' : ''} non rattaché{unlinkedCount > 1 ? 's' : ''} à une fiche client.
@@ -464,7 +466,7 @@ export default function ClientsPage() {
 
         {isAdmin && impayesClients > 0 && !effectiveImpayesOnly && (
           <div className={`alert ${impayes3m > 0 ? '' : 'warn-alert'}`} role="status">
-            <AlertTriangle size={18} aria-hidden />
+            <AlertTriangle size={16} strokeWidth={1.5} aria-hidden />
             <span>
               <strong>
                 {impayesDossiers} dossier{impayesDossiers > 1 ? 's' : ''} en attente d&apos;acompte depuis plus d&apos;1 mois
@@ -479,17 +481,17 @@ export default function ClientsPage() {
         )}
 
         <div className="search">
-          <Search size={19} className="search-icon" aria-hidden />
+          <Search size={18} strokeWidth={1.5} className="search-icon" aria-hidden />
           <input
             ref={searchRef}
             type="search"
             value={query}
             onChange={e => { setQuery(e.target.value); if (vue === 'boites') setVue('liste') }}
-            placeholder="Nom, code, n° de classement, adresse, téléphone, n° de dossier…"
+            placeholder="Rechercher par nom, n° de classement, code, adresse…"
             aria-label="Rechercher un client"
           />
           {query ? (
-            <button className="search-clear" onClick={() => { setQuery(''); searchRef.current?.focus() }} aria-label="Effacer la recherche"><X size={16} aria-hidden /></button>
+            <button className="search-clear" onClick={() => { setQuery(''); searchRef.current?.focus() }} aria-label="Effacer la recherche"><X size={16} strokeWidth={1.5} aria-hidden /></button>
           ) : <kbd aria-hidden>/</kbd>}
         </div>
 
@@ -512,8 +514,8 @@ export default function ClientsPage() {
               ))}
             </div>
             <div className="segmented" role="group" aria-label="Affichage">
-              <button aria-pressed={vue === 'liste'} onClick={() => setVue('liste')} title="Liste (V)"><List size={15} aria-hidden /> Liste</button>
-              <button aria-pressed={vue === 'boites'} onClick={() => setVue('boites')} title="Boîtes (V)"><LayoutGrid size={15} aria-hidden /> Boîtes</button>
+              <button aria-pressed={vue === 'liste'} onClick={() => setVue('liste')} title="Liste (V)"><List size={16} strokeWidth={1.5} aria-hidden /> Liste</button>
+              <button aria-pressed={vue === 'boites'} onClick={() => setVue('boites')} title="Boîtes (V)"><LayoutGrid size={16} strokeWidth={1.5} aria-hidden /> Boîtes</button>
             </div>
           </div>
         </div>
@@ -526,12 +528,12 @@ export default function ClientsPage() {
                 onClick={() => setImpayesOnly(false)}
                 aria-label="Retirer le filtre En attente d'acompte"
               >
-                En attente d&apos;acompte (+1 mois) <X size={13} aria-hidden />
+                En attente d&apos;acompte (+1 mois) <X size={14} strokeWidth={1.5} aria-hidden />
               </button>
             )}
             {boite !== null && (
               <button className="filter-tag" onClick={() => setBoite(null)} aria-label="Retirer le filtre de boîte">
-                {boite === 'none' ? 'Non rangés' : `Boîte ${boite}`} <X size={13} aria-hidden />
+                {boite === 'none' ? 'Non rangés' : `Boîte ${boite}`} <X size={14} strokeWidth={1.5} aria-hidden />
               </button>
             )}
           </div>
@@ -557,11 +559,11 @@ export default function ClientsPage() {
         ) : totalFiltered === 0 ? (
           <div className="empty">
             <strong>Aucun client trouvé</strong>
-            <span className="muted">{query ? `Aucun résultat pour « ${query} ».` : 'Aucun client ne correspond à ces filtres.'}</span>
+            <span className="muted">{query ? `Aucun résultat pour « ${query} »` : 'Aucun client ne correspond à ces filtres'}</span>
             <div className="empty-actions">
               {hasFilters && <button className="btn-secondary" onClick={resetFilters}>Effacer les filtres</button>}
               {isAdmin && (
-                <button className="btn-secondary" onClick={() => openModal('create')}><Plus size={15} aria-hidden /> Créer {query ? `« ${query} »` : 'un client'}</button>
+                <button className="btn-secondary" onClick={() => openModal('create')}><Plus size={16} strokeWidth={1.5} aria-hidden /> Créer {query ? `« ${query} »` : 'un client'}</button>
               )}
             </div>
           </div>
@@ -601,9 +603,9 @@ export default function ClientsPage() {
                       </label>
                     )}
                     <button className="row" onClick={() => openClient(r.id)}>
-                      <span className="file-no">
-                        <span className="num">{r.numero ?? '—'}</span>
-                        <span className="file-box">{r.boite ? `B${r.boite}` : 'Non rangé'}</span>
+                      <span className="spine-tag" title={r.boite ? `N° ${r.numero ?? '—'} · Boîte ${r.boite}` : `N° ${r.numero ?? '—'} · Non rangé`}>
+                        <span className="spine-no">{r.numero ?? '—'}</span>
+                        <span className="spine-box">{r.boite ? `B${r.boite}` : '—'}</span>
                       </span>
                       <span className="row-main">
                         <span className="row-name"><span className="truncate">{r.nom}</span>{r.code && <span className="row-code mono">{r.code}</span>}</span>
@@ -616,13 +618,13 @@ export default function ClientsPage() {
                               className={`badge ${r.impayes_3m_count > 0 ? 'unpaid-3m' : 'unpaid'}`}
                               title={r.oldest_unpaid_depot ? `Déposé le ${fmtDate(r.oldest_unpaid_depot)} (${r.oldest_unpaid_days ?? 0} j)` : undefined}
                             >
-                              <AlertTriangle size={12} aria-hidden />
+                              <AlertTriangle size={14} strokeWidth={1.5} aria-hidden />
                               {r.impayes_3m_count > 0 ? 'Non payé · +3 mois' : `Non payé · ${r.oldest_unpaid_days ?? 30} j`}
                             </span>
                           )}
                           {!r.en_archive && (
                             <span className="badge out" title={isAdmin ? sortieTitle : undefined}>
-                              <ArrowUpFromLine size={12} aria-hidden />
+                              <ArrowUpFromLine size={14} strokeWidth={1.5} aria-hidden />
                               Sorti
                             </span>
                           )}
@@ -652,12 +654,12 @@ export default function ClientsPage() {
 
       {isAdmin && picked.size > 0 && (
         <div className="bulkbar" role="region" aria-label="Actions groupées">
-          <span className="bulk-count"><Check size={15} aria-hidden /> {picked.size} sélectionné{picked.size > 1 ? 's' : ''}</span>
+          <span className="bulk-count"><Check size={16} strokeWidth={1.5} aria-hidden /> {picked.size} sélectionné{picked.size > 1 ? 's' : ''}</span>
           <div className="bulk-actions">
-            <button className="btn-bulk" onClick={() => openModal('bulk-sortie')}><ArrowUpFromLine size={15} aria-hidden /> Sortir</button>
-            <button className="btn-bulk" onClick={() => openModal('bulk-retour')}><ArrowDownToLine size={15} aria-hidden /> Remettre en archive</button>
-            <button className="btn-bulk" onClick={() => setPrinting(true)}><Printer size={15} aria-hidden /> Imprimer les étiquettes</button>
-            <button className="btn-bulk icon" onClick={() => setPicked(new Map())} aria-label="Vider la sélection"><X size={16} aria-hidden /></button>
+            <button className="btn-bulk" onClick={() => openModal('bulk-sortie')}><ArrowUpFromLine size={16} strokeWidth={1.5} aria-hidden /> Sortir</button>
+            <button className="btn-bulk" onClick={() => openModal('bulk-retour')}><ArrowDownToLine size={16} strokeWidth={1.5} aria-hidden /> Remettre en archive</button>
+            <button className="btn-bulk" onClick={() => setPrinting(true)}><Printer size={16} strokeWidth={1.5} aria-hidden /> Imprimer les étiquettes</button>
+            <button className="btn-bulk icon" onClick={() => setPicked(new Map())} aria-label="Vider la sélection"><X size={16} strokeWidth={1.5} aria-hidden /></button>
           </div>
         </div>
       )}

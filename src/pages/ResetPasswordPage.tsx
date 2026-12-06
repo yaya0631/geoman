@@ -30,7 +30,7 @@ export default function ResetPasswordPage() {
         setError(formatAuthError(error, 'reset-update'))
         return
       }
-      toast.success('Mot de passe mis à jour.')
+      toast.success('Mot de passe mis à jour')
       navigate('/', { replace: true })
     } catch (err) {
       setError(formatAuthError(err, 'reset-update'))
@@ -44,7 +44,7 @@ export default function ResetPasswordPage() {
   const brand = (
     <div className="brand">
       <span className="brand-mark" aria-hidden>
-        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
       </span>
       <span className="brand-name">Geoman</span>
     </div>
@@ -71,7 +71,7 @@ export default function ResetPasswordPage() {
       <form className="login-card" onSubmit={submit}>
         {brand}
         <h1>Nouveau mot de passe</h1>
-        <p className="muted">Choisissez un nouveau mot de passe pour votre compte.</p>
+        <p className="muted">Choisissez un nouveau mot de passe pour votre compte</p>
         <label className="field"><span>Nouveau mot de passe</span>
           <input type="password" required autoFocus autoComplete="new-password" minLength={6} value={password} onChange={e => setPassword(e.target.value)} /></label>
         <label className="field"><span>Confirmer le mot de passe</span>

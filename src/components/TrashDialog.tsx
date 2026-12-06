@@ -45,7 +45,7 @@ export default function TrashDialog({ onClose }: Props) {
         const extra = res.dossiers_restored > 0
           ? ` (+${res.dossiers_restored} dossier${res.dossiers_restored > 1 ? 's' : ''})`
           : ''
-        toast.success(`Client « ${nom} » restauré${extra}`)
+        toast.success(`Client « ${nom} » restauré${extra}`)
         cancelPurge()
       },
       onError: err => toast.error(formatError(err, 'Impossible de restaurer ce client.')),
@@ -55,7 +55,7 @@ export default function TrashDialog({ onClose }: Props) {
   const handleRestoreDossier = (id: string) => {
     restoreDossier.mutate(id, {
       onSuccess: () => {
-        toast.success(`Dossier « ${id} » restauré`)
+        toast.success(`Dossier « ${id} » restauré`)
         cancelPurge()
       },
       onError: err => toast.error(formatError(err, 'Impossible de restaurer ce dossier.')),
@@ -66,7 +66,7 @@ export default function TrashDialog({ onClose }: Props) {
     if (!purgeChecked) return
     purgeClient.mutate(id, {
       onSuccess: () => {
-        toast.success(`Client « ${nom} » supprimé définitivement`)
+        toast.success(`Client « ${nom} » supprimé définitivement`)
         cancelPurge()
       },
       onError: err => toast.error(formatError(err, 'Impossible de supprimer définitivement ce client.')),
@@ -77,7 +77,7 @@ export default function TrashDialog({ onClose }: Props) {
     if (!purgeChecked) return
     purgeDossier.mutate(id, {
       onSuccess: () => {
-        toast.success(`Dossier « ${id} » supprimé définitivement`)
+        toast.success(`Dossier « ${id} » supprimé définitivement`)
         cancelPurge()
       },
       onError: err => toast.error(formatError(err, 'Impossible de supprimer définitivement ce dossier.')),
@@ -90,15 +90,15 @@ export default function TrashDialog({ onClose }: Props) {
         <div className="modal-head">
           <h2 id="trash-title">Corbeille</h2>
           <button type="button" className="btn-ghost icon" onClick={onClose} aria-label="Fermer la corbeille">
-            <X size={18} aria-hidden />
+            <X size={16} strokeWidth={1.5} aria-hidden />
           </button>
         </div>
 
         <p className="info-banner small-text">
-          <Clock size={15} aria-hidden />
+          <Clock size={16} strokeWidth={1.5} aria-hidden />
           <span>
             Les éléments placés dans la corbeille sont masqués de l&apos;application et restent récupérables pendant <strong>{retentionDays} jours</strong>.
-            Aucune suppression automatique n&apos;a lieu : seule une suppression définitive manuelle est possible après {retentionDays} jours.
+            Aucune suppression automatique n&apos;a lieu : seule une suppression définitive manuelle est possible après {retentionDays} jours.
           </span>
         </p>
 
@@ -135,7 +135,7 @@ export default function TrashDialog({ onClose }: Props) {
           clients.length === 0 ? (
             <div className="empty compact-empty">
               <strong>Aucun client dans la corbeille</strong>
-              <span className="muted small-text">Les clients supprimés apparaîtront ici et pourront être restaurés à tout moment.</span>
+              <span className="muted small-text">Les clients supprimés apparaîtront ici et pourront être restaurés à tout moment</span>
             </div>
           ) : (
             <ul className="trash-list">
@@ -175,7 +175,7 @@ export default function TrashDialog({ onClose }: Props) {
                         disabled={busy}
                         onClick={() => handleRestoreClient(c.id, c.nom)}
                       >
-                        <RotateCcw size={14} aria-hidden /> Restaurer
+                        <RotateCcw size={16} strokeWidth={1.5} aria-hidden /> Restaurer
                       </button>
                       <button
                         type="button"
@@ -184,15 +184,15 @@ export default function TrashDialog({ onClose }: Props) {
                         title={c.can_purge ? 'Supprimer définitivement ce client' : `Disponible dans ${c.days_remaining} jour(s)`}
                         onClick={() => (confirming ? cancelPurge() : startPurge(key))}
                       >
-                        <Trash2 size={14} aria-hidden /> Supprimer définitivement
+                        <Trash2 size={16} strokeWidth={1.5} aria-hidden /> Supprimer définitivement
                       </button>
                     </div>
 
                     {confirming && c.can_purge && (
                       <div className="purge-confirm" role="alert">
                         <p className="small-text">
-                          <AlertTriangle size={14} aria-hidden />{' '}
-                          <strong>Action irréversible :</strong> le client « {c.nom} »
+                          <AlertTriangle size={16} strokeWidth={1.5} aria-hidden />{' '}
+                          <strong>Action irréversible :</strong> le client « {c.nom} »
                           {c.dossiers_count > 0 ? ` et ses ${c.dossiers_count} dossier${c.dossiers_count > 1 ? 's' : ''} inclus` : ''} seront définitivement effacés de la base de données.
                         </p>
                         <label className="purge-check">
@@ -226,7 +226,7 @@ export default function TrashDialog({ onClose }: Props) {
         ) : dossiers.length === 0 ? (
           <div className="empty compact-empty">
             <strong>Aucun dossier individuel dans la corbeille</strong>
-            <span className="muted small-text">Les dossiers mis en corbeille séparément apparaîtront ici.</span>
+            <span className="muted small-text">Les dossiers mis en corbeille séparément apparaîtront ici</span>
           </div>
         ) : (
           <ul className="trash-list">
@@ -246,7 +246,7 @@ export default function TrashDialog({ onClose }: Props) {
                     </div>
                     {d.observations && <p className="dossier-obs">{d.observations}</p>}
                     <p className="muted small-text">
-                      {d.date_depot ? `Dépôt : ${fmtDate(d.date_depot)} · ` : ''}
+                      {d.date_depot ? `Dépôt : ${fmtDate(d.date_depot)} · ` : ''}
                       Mis en corbeille le {fmtDateTimeFr(d.trashed_at)}
                       {d.trashed_by ? ` par ${d.trashed_by}` : ''}
                     </p>
@@ -270,7 +270,7 @@ export default function TrashDialog({ onClose }: Props) {
                       title={d.parent_in_trash ? "Restaurez d'abord le client associé dans l'onglet Clients" : 'Restaurer ce dossier'}
                       onClick={() => handleRestoreDossier(d.id)}
                     >
-                      <RotateCcw size={14} aria-hidden /> Restaurer
+                      <RotateCcw size={16} strokeWidth={1.5} aria-hidden /> Restaurer
                     </button>
                     <button
                       type="button"
@@ -279,15 +279,15 @@ export default function TrashDialog({ onClose }: Props) {
                       title={d.can_purge ? 'Supprimer définitivement ce dossier' : `Disponible dans ${d.days_remaining} jour(s)`}
                       onClick={() => (confirming ? cancelPurge() : startPurge(key))}
                     >
-                      <Trash2 size={14} aria-hidden /> Supprimer définitivement
+                      <Trash2 size={16} strokeWidth={1.5} aria-hidden /> Supprimer définitivement
                     </button>
                   </div>
 
                   {confirming && d.can_purge && (
                     <div className="purge-confirm" role="alert">
                       <p className="small-text">
-                        <AlertTriangle size={14} aria-hidden />{' '}
-                        <strong>Action irréversible :</strong> le dossier <strong className="mono">{d.id}</strong> sera définitivement effacé de la base de données.
+                        <AlertTriangle size={16} strokeWidth={1.5} aria-hidden />{' '}
+                        <strong>Action irréversible :</strong> le dossier <strong className="mono">{d.id}</strong> sera définitivement effacé de la base de données.
                       </p>
                       <label className="purge-check">
                         <input

@@ -95,7 +95,7 @@ export default function ClientForm({ initialName = '', onClose, onCreated, onOpe
       <form ref={ref} className="modal" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="form-title">
         <div className="modal-head">
           <h2 id="form-title">Nouveau client</h2>
-          <button type="button" className="btn-ghost icon" onClick={onClose} aria-label="Fermer"><X size={18} aria-hidden /></button>
+          <button type="button" className="btn-ghost icon" onClick={onClose} aria-label="Fermer"><X size={16} strokeWidth={1.5} aria-hidden /></button>
         </div>
 
         <label className="field">
@@ -105,7 +105,7 @@ export default function ClientForm({ initialName = '', onClose, onCreated, onOpe
 
         {similar.length > 0 && (
           <div className="warn" role="status">
-            <strong>Un client au nom proche existe déjà. Ouvrir sa fiche :</strong>
+            <strong>Un client au nom proche existe déjà. Ouvrir sa fiche :</strong>
             {similar.map(c => (
               <button type="button" key={c.id} className="link" onClick={() => onOpenExisting(c.id)}>
                 {c.nom}{c.adresse ? ` — ${c.adresse}` : ''}
@@ -137,11 +137,11 @@ export default function ClientForm({ initialName = '', onClose, onCreated, onOpe
           <p className="field-error" id="form-error" role="alert">
             {numeroPris
               ? numeroPris.in_trash
-                ? `Le n° ${numero} est réservé par « ${numeroPris.nom} » dans la corbeille (pendant 30 jours). Choisissez un autre numéro.`
+                ? `Le n° ${numero} est réservé par « ${numeroPris.nom} » dans la corbeille (pendant 30 jours). Choisissez un autre numéro.`
                 : `Le n° ${numero} est déjà attribué à ${numeroPris.nom}. Choisissez un autre numéro.`
               : codePris!.in_trash
-                ? `Le code « ${code} » est réservé par « ${codePris!.nom} » dans la corbeille (pendant 30 jours).`
-                : `Le code « ${code} » est déjà utilisé par ${codePris!.nom}.`}
+                ? `Le code « ${code} » est réservé par « ${codePris!.nom} » dans la corbeille (pendant 30 jours).`
+                : `Le code « ${code} » est déjà utilisé par ${codePris!.nom}.`}
           </p>
         )}
 

@@ -7,7 +7,6 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   ChevronDown,
-  History,
   Lock,
   MapPin,
   Phone,
@@ -16,7 +15,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react'
-import { initials, fmtDate } from '@/lib/search'
+import { fmtDate } from '@/lib/search'
 import { formatError } from '@/lib/errors'
 import {
   auditActionBadgeClass,
@@ -272,7 +271,7 @@ export default function ClientDetail({
         toast.success(
           becomesLocked
             ? 'Dossier archivé et payé — désormais verrouillé'
-            : `Paiement : ${PAIEMENT_LABEL[p]}`,
+            : `Paiement : ${PAIEMENT_LABEL[p]}`,
         )
       },
       onError: err => toast.error(formatError(err, 'Impossible de modifier le paiement du dossier.')),
@@ -339,7 +338,10 @@ export default function ClientDetail({
       <div className="overlay drawer-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
         <aside ref={ref} className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
           <div className="drawer-head">
-            <span className="avatar lg" aria-hidden>{initials(client.nom)}</span>
+            <span className="spine-tag lg" aria-label={client.boite ? `Classement ${client.numero ?? "non attribué"}, boîte ${client.boite}` : `Classement ${client.numero ?? "non attribué"}, non rangé`}>
+              <span className="spine-no">{client.numero ?? '—'}</span>
+              <span className="spine-box">{client.boite ? `B${client.boite}` : '—'}</span>
+            </span>
             <div className="drawer-title">
               <h2 id="drawer-title">{client.nom}</h2>
               <span className="muted">
@@ -348,22 +350,22 @@ export default function ClientDetail({
                 Client depuis le {fmtDate(client.created_at)}
               </span>
             </div>
-            <button className="btn-ghost icon" onClick={onClose} aria-label="Fermer la fiche"><X size={19} aria-hidden /></button>
+            <button className="btn-ghost icon" onClick={onClose} aria-label="Fermer la fiche"><X size={16} strokeWidth={1.5} aria-hidden /></button>
           </div>
 
           <div className="quick">
             {client.telephone
-              ? <a className="btn-secondary" href={`tel:${client.telephone.replace(/\s/g, '')}`}><Phone size={15} /> Appeler</a>
-              : <span className="btn-secondary disabled" aria-disabled="true"><Phone size={15} aria-hidden /> Pas de numéro</span>}
+              ? <a className="btn-secondary" href={`tel:${client.telephone.replace(/\s/g, '')}`}><Phone size={16} strokeWidth={1.5} aria-hidden /> Appeler</a>
+              : <span className="btn-secondary disabled" aria-disabled="true"><Phone size={16} strokeWidth={1.5} aria-hidden /> Pas de numéro</span>}
             {client.coordonnees?.trim()
-              ? <a className="btn-secondary" target="_blank" rel="noreferrer" href={mapsUrl(client.coordonnees)}><MapPin size={15} /> Carte</a>
-              : <span className="btn-secondary disabled" aria-disabled="true"><MapPin size={15} aria-hidden /> Pas de coordonnées</span>}
+              ? <a className="btn-secondary" target="_blank" rel="noreferrer" href={mapsUrl(client.coordonnees)}><MapPin size={16} strokeWidth={1.5} aria-hidden /> Carte</a>
+              : <span className="btn-secondary disabled" aria-disabled="true"><MapPin size={16} strokeWidth={1.5} aria-hidden /> Pas de coordonnées</span>}
           </div>
 
           <section className={`location ${client.en_archive ? 'in' : 'out'}`} aria-live="polite">
             <div className="location-top">
               <span className="location-icon" aria-hidden>
-                {client.en_archive ? <Archive size={18} /> : <ArrowUpFromLine size={18} />}
+                {client.en_archive ? <Archive size={18} strokeWidth={1.5} /> : <ArrowUpFromLine size={18} strokeWidth={1.5} />}
               </span>
               <div className="location-text">
                 <strong>{client.en_archive ? "Dans l'archive" : "Sorti de l'archive"}</strong>
@@ -411,8 +413,8 @@ export default function ClientDetail({
             ) : (
               <button className={client.en_archive ? 'btn-secondary' : 'btn-primary'} onClick={() => setAskMove(true)}>
                 {client.en_archive
-                  ? <><ArrowUpFromLine size={16} /> Sortir le dossier</>
-                  : <><ArrowDownToLine size={16} /> Remettre en archive</>}
+                  ? <><ArrowUpFromLine size={16} strokeWidth={1.5} aria-hidden /> Sortir le dossier</>
+                  : <><ArrowDownToLine size={16} strokeWidth={1.5} aria-hidden /> Remettre en archive</>}
               </button>
             ))}
           </section>
@@ -468,7 +470,7 @@ export default function ClientDetail({
           <section className="drawer-section">
             <div className="section-head">
               <h3>Dossiers <span className="muted">{dossiersLoading ? client.dossiers_count : dossiers.length}</span></h3>
-              {isAdmin && !adding && <button className="btn-ghost small" onClick={() => setAdding(true)}><Plus size={15} aria-hidden /> Ajouter un dossier</button>}
+              {isAdmin && !adding && <button className="btn-ghost small" onClick={() => setAdding(true)}><Plus size={16} strokeWidth={1.5} aria-hidden /> Ajouter un dossier</button>}
             </div>
 
             {isAdmin && adding && (
@@ -508,7 +510,7 @@ export default function ClientDetail({
               </div>
             ) : dossiers.length === 0 && !adding ? (
               <p className="muted small-text">
-                {isAdmin ? "Aucun dossier pour l'instant. Ajoutez-en un pour suivre son avancement." : 'Aucun dossier enregistré.'}
+                {isAdmin ? "Aucun dossier pour l'instant. Ajoutez-en un pour suivre son avancement." : 'Aucun dossier enregistré'}
               </p>
             ) : (
               <ul className="dossiers">
@@ -529,8 +531,8 @@ export default function ClientDetail({
                             <div className="dossier-pills">
                               <span className={`badge ${s}`}>{STATUT_LABEL[s]}</span>
                               <span className={`badge paiement-${p}`}>{PAIEMENT_LABEL[p]}</span>
-                              <span className="badge locked" title="Dossier archivé et payé : protégé contre les modifications accidentelles">
-                                <Lock size={12} aria-hidden /> Verrouillé
+                              <span className="badge locked" title="Dossier archivé et payé : protégé contre les modifications accidentelles">
+                                <Lock size={14} strokeWidth={1.5} aria-hidden /> Verrouillé
                               </span>
                             </div>
                           ) : (
@@ -539,13 +541,13 @@ export default function ClientDetail({
                                 <select className={`badge-select ${s}`} value={s} onChange={e => changeStatut(d, e.target.value as Statut)} aria-label={`Statut du dossier ${d.id}`}>
                                   {(Object.keys(STATUT_LABEL) as Statut[]).map(k => <option key={k} value={k}>{STATUT_LABEL[k]}</option>)}
                                 </select>
-                                <ChevronDown size={14} className="badge-select-arrow" aria-hidden />
+                                <ChevronDown size={14} strokeWidth={1.5} className="badge-select-arrow" aria-hidden />
                               </span>
                               <span className={`badge-select-wrap ${p}`}>
                                 <select className={`badge-select ${p}`} value={p} onChange={e => changePaiement(d, e.target.value as StatutPaiement)} aria-label={`Paiement du dossier ${d.id}`}>
                                   {PAIEMENT_OPTIONS.map(k => <option key={k} value={k}>{PAIEMENT_LABEL[k]}</option>)}
                                 </select>
-                                <ChevronDown size={14} className="badge-select-arrow" aria-hidden />
+                                <ChevronDown size={14} strokeWidth={1.5} className="badge-select-arrow" aria-hidden />
                               </span>
                             </div>
                           )
@@ -559,8 +561,8 @@ export default function ClientDetail({
                       {isAdmin && unlockedOverride && (
                         <div className="dossier-unlock-banner" role="status">
                           <div className="dossier-unlock-text">
-                            <strong><Unlock size={13} aria-hidden /> Déverrouillé</strong>
-                            {d.unlock_reason && <span>Motif : {d.unlock_reason}</span>}
+                            <strong><Unlock size={14} strokeWidth={1.5} aria-hidden /> Déverrouillé</strong>
+                            {d.unlock_reason && <span>Motif : {d.unlock_reason}</span>}
                             {d.unlocked_by && <span className="muted small-text">Par {d.unlocked_by}{d.unlocked_at ? ` · ${fmtDateTimeFr(d.unlocked_at)}` : ''}</span>}
                           </div>
                           <button
@@ -569,14 +571,14 @@ export default function ClientDetail({
                             disabled={dossierM.relock.isPending}
                             onClick={() => relockDossier(d.id)}
                           >
-                            <Lock size={13} aria-hidden /> Reverrouiller
+                            <Lock size={14} strokeWidth={1.5} aria-hidden /> Reverrouiller
                           </button>
                         </div>
                       )}
 
                       {isAdmin && unpaid && (
                         <p className={`dossier-unpaid ${unpaid.over3m ? 'over3m' : ''}`}>
-                          <AlertTriangle size={13} aria-hidden />
+                          <AlertTriangle size={14} strokeWidth={1.5} aria-hidden />
                           En attente d&apos;acompte depuis {unpaid.days} jour{unpaid.days > 1 ? 's' : ''}
                           {unpaid.over3m ? ' (+3 mois)' : ''}
                         </p>
@@ -586,12 +588,12 @@ export default function ClientDetail({
                         <div className="dossier-meta">
                           {locked ? (
                             <span className="muted small-text">
-                              Dépôt : {d.date_depot ? fmtDate(d.date_depot) : '—'}
+                              Dépôt : {d.date_depot ? fmtDate(d.date_depot) : '—'}
                               {d.endroit ? ` · ${d.endroit}` : ''}
                             </span>
                           ) : (
                             <label className="depot-inline">
-                              <span className="muted small-text">Dépôt :</span>
+                              <span className="muted small-text">Dépôt :</span>
                               <input
                                 type="date"
                                 className="date-inline"
@@ -610,7 +612,7 @@ export default function ClientDetail({
                                 className="btn-ghost small dossier-action-btn"
                                 onClick={() => setUnlockTarget(d.id)}
                               >
-                                <Unlock size={14} aria-hidden /> Déverrouiller
+                                <Unlock size={16} strokeWidth={1.5} aria-hidden /> Déverrouiller
                               </button>
                             ) : (
                               <button
@@ -620,7 +622,7 @@ export default function ClientDetail({
                                 aria-label={`Mettre le dossier ${d.id} à la corbeille`}
                                 title="Mettre ce dossier à la corbeille"
                               >
-                                <Trash2 size={14} aria-hidden /> Corbeille
+                                <Trash2 size={16} strokeWidth={1.5} aria-hidden /> Corbeille
                               </button>
                             )}
                           </div>
@@ -632,7 +634,7 @@ export default function ClientDetail({
                       {isAdmin && confirmingTrash && !locked && (
                         <div className="inline-confirm" role="region" aria-label={`Confirmation corbeille dossier ${d.id}`}>
                           <p className="small-text">
-                            Placer le dossier <strong className="mono">{d.id}</strong> dans la corbeille ? Il restera récupérable pendant 30 jours.
+                            Placer le dossier <strong className="mono">{d.id}</strong> dans la corbeille ? Il restera récupérable pendant 30 jours.
                           </p>
                           <div className="inline-confirm-actions">
                             <button type="button" className="btn-secondary small" onClick={() => setConfirmTrashDossierId(null)}>
@@ -666,7 +668,7 @@ export default function ClientDetail({
                     {mouvementsQ.data!.map(m => (
                       <li key={m.id} className={m.type}>
                         <strong>{m.type === 'sortie' ? "Sorti de l'archive" : 'Remis en archive'}</strong>
-                        {m.pris_par && <span className="timeline-borrower">Pris par : {m.pris_par}</span>}
+                        {m.pris_par && <span className="timeline-borrower">Pris par : {m.pris_par}</span>}
                         {m.motif && <span>{m.motif}</span>}
                         <span className="muted small-text">{fmtDateTimeFr(m.created_at)}{m.par && ` · saisi par ${m.par}`}</span>
                       </li>
@@ -683,10 +685,7 @@ export default function ClientDetail({
           {isAdmin && (
             <section className="drawer-section">
               <div className="section-head">
-                <h3>
-                  <History size={13} className="inline-icon" aria-hidden /> Journal des modifications{' '}
-                  <span className="muted">{auditItems.length}</span>
-                </h3>
+                <h3>Journal des modifications <span className="muted">{auditItems.length}</span></h3>
                 {auditItems.length > 6 && (
                   <button type="button" className="btn-ghost small" onClick={() => setShowAllAudit(v => !v)}>
                     {showAllAudit ? 'Réduire' : `Voir tout (${auditItems.length})`}
@@ -696,9 +695,9 @@ export default function ClientDetail({
               {auditQ.isLoading ? (
                 <p className="muted small-text">Chargement du journal…</p>
               ) : auditQ.error ? (
-                <p className="muted small-text">Journal indisponible pour le moment.</p>
+                <p className="muted small-text">Journal indisponible pour le moment</p>
               ) : auditItems.length === 0 ? (
-                <p className="muted small-text">Aucune modification enregistrée depuis la mise en place du journal.</p>
+                <p className="muted small-text">Aucune modification enregistrée depuis la mise en place du journal</p>
               ) : (
                 <ul className="audit-list compact">
                   {visibleAudit.map(entry => (
@@ -712,13 +711,13 @@ export default function ClientDetail({
                         )}
                       </div>
                       {entry.reason && (
-                        <p className="audit-reason">Motif : {entry.reason}</p>
+                        <p className="audit-reason">Motif : {entry.reason}</p>
                       )}
                       {entry.changes.length > 0 && (
                         <ul className="audit-changes">
                           {entry.changes.map((c, idx) => (
                             <li key={`${c.field}-${idx}`}>
-                              <span className="audit-field">{auditFieldLabel(c.field)} :</span>{' '}
+                              <span className="audit-field">{auditFieldLabel(c.field)} :</span>{' '}
                               {entry.action === 'update' ? (
                                 <>
                                   <span className="audit-before">{formatAuditValue(c.field, c.before)}</span>
@@ -749,7 +748,7 @@ export default function ClientDetail({
             <section className="drawer-trash-zone">
               {lockedDossiersCount > 0 ? (
                 <p className="muted small-text trash-blocked-note">
-                  <Lock size={14} aria-hidden /> Mise en corbeille désactivée : ce client possède {lockedDossiersCount} dossier{lockedDossiersCount > 1 ? 's' : ''} verrouillé{lockedDossiersCount > 1 ? 's' : ''} (archivé{lockedDossiersCount > 1 ? 's' : ''} et payé{lockedDossiersCount > 1 ? 's' : ''}). Déverrouillez-le{lockedDossiersCount > 1 ? 's' : ''} d&apos;abord si nécessaire.
+                  <Lock size={16} strokeWidth={1.5} aria-hidden /> Mise en corbeille désactivée : ce client possède {lockedDossiersCount} dossier{lockedDossiersCount > 1 ? 's' : ''} verrouillé{lockedDossiersCount > 1 ? 's' : ''} (archivé{lockedDossiersCount > 1 ? 's' : ''} et payé{lockedDossiersCount > 1 ? 's' : ''}). Déverrouillez-le{lockedDossiersCount > 1 ? 's' : ''} d&apos;abord si nécessaire.
                 </p>
               ) : confirmTrashClient ? (
                 <div className="inline-confirm" role="region" aria-label="Confirmation mise en corbeille client">
@@ -758,7 +757,7 @@ export default function ClientDetail({
                     {linkedEditableCount > 0
                       ? ` et ${linkedEditableCount > 1 ? `ses ${linkedEditableCount} dossiers liés` : 'son dossier lié'}`
                       : ''}{' '}
-                    dans la corbeille ? Tout restera récupérable pendant 30 jours et son numéro restera réservé.
+                    dans la corbeille ? Tout restera récupérable pendant 30 jours et son numéro restera réservé.
                   </p>
                   <div className="inline-confirm-actions">
                     <button type="button" className="btn-secondary small" onClick={() => setConfirmTrashClient(false)}>
@@ -776,7 +775,7 @@ export default function ClientDetail({
                 </div>
               ) : (
                 <button type="button" className="btn-danger" onClick={() => setConfirmTrashClient(true)}>
-                  <Trash2 size={15} aria-hidden /> Mettre ce client à la corbeille
+                  <Trash2 size={16} strokeWidth={1.5} aria-hidden /> Mettre ce client à la corbeille
                 </button>
               )}
             </section>

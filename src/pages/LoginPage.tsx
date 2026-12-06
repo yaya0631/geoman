@@ -42,18 +42,18 @@ export default function LoginPage() {
       <form className="login-card" onSubmit={submit}>
         <div className="brand">
           <span className="brand-mark" aria-hidden>
-            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>
+            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
           </span>
           <span className="brand-name">Geoman</span>
         </div>
-        <h1>{forgot ? 'Mot de passe oublié' : 'Bon retour'}</h1>
-        <p className="muted">{forgot ? 'Recevez un lien de réinitialisation par email.' : 'Connectez-vous pour accéder à vos clients.'}</p>
+        <h1>{forgot ? 'Mot de passe oublié' : 'Connexion à Geoman'}</h1>
+        <p className="muted">{forgot ? 'Recevez un lien de réinitialisation par e-mail' : 'Connectez-vous pour accéder au registre clients'}</p>
 
         {sent ? (
-          <div className="notice">Lien envoyé à <strong>{email}</strong>.</div>
+          <div className="notice">Lien envoyé à <strong>{email}</strong></div>
         ) : (
           <>
-            <label className="field"><span>Email</span>
+            <label className="field"><span>Adresse e-mail</span>
               <input type="email" inputMode="email" required autoFocus autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
             {!forgot && (
               <label className="field"><span>Mot de passe</span>
@@ -66,7 +66,7 @@ export default function LoginPage() {
           </>
         )}
         <button type="button" className="link center" onClick={() => { setForgot(!forgot); setError(''); setSent(false) }}>
-          {forgot ? '← Retour à la connexion' : 'Mot de passe oublié ?'}
+          {forgot ? '← Retour à la connexion' : 'Mot de passe oublié ?'}
         </button>
       </form>
     </div>

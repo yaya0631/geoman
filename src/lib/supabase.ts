@@ -229,6 +229,6 @@ export const STATUT_LABEL: Record<Statut, string> = {
 
 export const PAIEMENT_LABEL: Record<StatutPaiement, string> = {
   non_paye: 'Non payé',
-  acompte: 'Acompte 50 %',
+  acompte: 'Acompte 50 %',
   paye: 'Payé',
 }

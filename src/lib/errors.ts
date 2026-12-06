@@ -70,10 +70,10 @@ export function formatAuthError(
   }
 
   if (code === 'invalid_credentials' || raw.includes('invalid login credentials')) {
-    return 'Adresse email ou mot de passe incorrect.'
+    return 'Adresse e-mail ou mot de passe incorrect.'
   }
   if (code === 'email_not_confirmed' || raw.includes('email not confirmed')) {
-    return "Cette adresse email n'est pas encore confirmée."
+    return "Cette adresse e-mail n'est pas encore confirmée."
   }
   if (
     code === 'same_password' ||
@@ -116,7 +116,7 @@ export function formatAuthError(
     raw.includes('invalid email') ||
     raw.includes('unable to validate email')
   ) {
-    return 'Adresse email invalide. Vérifiez la saisie.'
+    return 'Adresse e-mail invalide. Vérifiez la saisie.'
   }
   if (status !== null && status >= 500) {
     return 'Le serveur est momentanément indisponible. Réessayez dans quelques instants.'
@@ -153,7 +153,7 @@ export function formatError(
     return 'Ce dossier est archivé et payé (verrouillé). Déverrouillez-le avec un motif pour le modifier.'
   }
   if (raw.includes('geoman_client_has_locked_dossier')) {
-    return "Impossible de mettre ce client à la corbeille : au moins un dossier est verrouillé (archivé et payé). Déverrouillez-le d'abord."
+    return "Impossible de mettre ce client à la corbeille : au moins un dossier est verrouillé (archivé et payé). Déverrouillez-le d'abord."
   }
   if (raw.includes('geoman_unlock_reason_required')) {
     return "Indiquez un motif d'au moins 3 caractères pour déverrouiller ce dossier."
@@ -201,7 +201,7 @@ export function formatError(
   }
 
   if (code === '23503' || raw.includes('violates foreign key')) {
-    return "Opération impossible : cet élément est lié à d'autres données."
+    return "Opération impossible : cet élément est lié à d'autres données."
   }
 
   if (code === '22P02' || code === '22003') {

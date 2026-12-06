@@ -28,7 +28,7 @@ export default function UnlockDossierDialog({ dossierId, pending, onConfirm, onC
         <div className="modal-head">
           <h2 id="unlock-title">Déverrouiller le dossier</h2>
           <button type="button" className="btn-ghost icon" onClick={onClose} aria-label="Fermer">
-            <X size={18} aria-hidden />
+            <X size={16} strokeWidth={1.5} aria-hidden />
           </button>
         </div>
 
@@ -55,7 +55,7 @@ export default function UnlockDossierDialog({ dossierId, pending, onConfirm, onC
             Annuler
           </button>
           <button type="submit" className="btn-primary" disabled={!valid || pending}>
-            <Unlock size={15} aria-hidden />
+            <Unlock size={16} strokeWidth={1.5} aria-hidden />
             {pending ? 'Déverrouillage…' : 'Confirmer le déverrouillage'}
           </button>
         </div>
