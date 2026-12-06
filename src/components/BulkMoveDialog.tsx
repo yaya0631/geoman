@@ -57,7 +57,7 @@ export default function BulkMoveDialog({ type, clients, emprunteurs, motifs, onC
       <form ref={ref} className="modal" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="bulk-title">
         <div className="modal-head">
           <h2 id="bulk-title">{sortie ? "Sortir de l'archive" : 'Remettre en archive'}</h2>
-          <button type="button" className="btn-ghost icon" onClick={onClose} aria-label="Fermer"><X size={18} aria-hidden /></button>
+          <button type="button" className="btn-ghost icon" onClick={onClose} aria-label="Fermer"><X size={16} strokeWidth={1.5} aria-hidden /></button>
         </div>
         {n > 0 ? (
           <ul className="bulk-list">
@@ -67,10 +67,10 @@ export default function BulkMoveDialog({ type, clients, emprunteurs, motifs, onC
             {n > 8 && <li className="muted">et {n - 8} autre{n - 8 > 1 ? 's' : ''}…</li>}
           </ul>
         ) : (
-          <p className="muted">{sortie ? 'Tous les dossiers sélectionnés sont déjà sortis.' : "Tous les dossiers sélectionnés sont déjà dans l'archive."}</p>
+          <p className="muted">{sortie ? 'Tous les dossiers sélectionnés sont déjà sortis' : "Tous les dossiers sélectionnés sont déjà dans l'archive"}</p>
         )}
         {skipped > 0 && n > 0 && (
-          <p className="muted small-text">{skipped} dossier{skipped > 1 ? 's' : ''} ignoré{skipped > 1 ? 's' : ''} : déjà {sortie ? 'sorti' : 'en archive'}{skipped > 1 ? 's' : ''}.</p>
+          <p className="muted small-text">{skipped} dossier{skipped > 1 ? 's' : ''} ignoré{skipped > 1 ? 's' : ''} : déjà {sortie ? 'sorti' : 'en archive'}{skipped > 1 ? 's' : ''}</p>
         )}
         {n > 0 && sortie && (
           <label className="field">

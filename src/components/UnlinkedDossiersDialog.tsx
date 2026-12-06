@@ -85,7 +85,7 @@ function UnlinkedDossierCard({
       { dossierId: dossier.id, clientId: selected.id },
       {
         onSuccess: res => {
-          toast.success(`Dossier « ${res.dossier_id} » rattaché à « ${res.client_nom} »`)
+          toast.success(`Dossier « ${res.dossier_id} » rattaché à « ${res.client_nom} »`)
         },
         onError: err => toast.error(formatError(err, 'Impossible de rattacher ce dossier.')),
       },
@@ -102,20 +102,20 @@ function UnlinkedDossierCard({
           {p && <span className={`badge paiement-${p}`}>{PAIEMENT_LABEL[p]}</span>}
           {dossier.is_locked && (
             <span className="badge locked" title="Le verrouillage sera conservé intact après rattachement">
-              <Lock size={12} aria-hidden /> Verrouillé
+              <Lock size={14} strokeWidth={1.5} aria-hidden /> Verrouillé
             </span>
           )}
         </div>
         {dossier.observations && <p className="dossier-obs">{dossier.observations}</p>}
         <p className="muted small-text">
           {dossier.endroit ? `${dossier.endroit} · ` : ''}
-          {dossier.date_depot ? `Dépôt : ${fmtDate(dossier.date_depot)}` : `Créé le ${fmtDate(dossier.created_at)}`}
+          {dossier.date_depot ? `Dépôt : ${fmtDate(dossier.date_depot)}` : `Créé le ${fmtDate(dossier.created_at)}`}
         </p>
       </div>
 
       <div className="unlinked-picker">
         <div className="audit-search">
-          <Search size={16} className="audit-search-icon" aria-hidden />
+          <Search size={16} strokeWidth={1.5} className="audit-search-icon" aria-hidden />
           <input
             type="search"
             value={query}
@@ -129,9 +129,9 @@ function UnlinkedDossierCard({
           {debouncedQuery
             ? searchQ.isLoading
               ? 'Recherche…'
-              : `Résultats pour « ${debouncedQuery} » :`
+              : `Résultats pour « ${debouncedQuery} » :`
             : candidates.length > 0
-              ? 'Clients correspondants suggérés :'
+              ? 'Clients correspondants suggérés :'
               : 'Aucune correspondance automatique. Utilisez la barre de recherche ci-dessus pour choisir le client.'}
         </p>
 
@@ -183,11 +183,11 @@ function UnlinkedDossierCard({
             disabled={!selected || linkM.isPending}
             onClick={handleLink}
           >
-            <Link2 size={15} aria-hidden />
+            <Link2 size={16} strokeWidth={1.5} aria-hidden />
             {linkM.isPending
               ? 'Rattachement…'
               : selected
-                ? `Rattacher à « ${selected.nom} »`
+                ? `Rattacher à « ${selected.nom} »`
                 : 'Sélectionnez un client ci-dessus'}
           </button>
         </div>
@@ -207,12 +207,12 @@ export default function UnlinkedDossiersDialog({ onClose, onOpenClient }: Props)
         <div className="modal-head">
           <h2 id="unlinked-title">Dossiers non rattachés</h2>
           <button type="button" className="btn-ghost icon" onClick={onClose} aria-label="Fermer">
-            <X size={18} aria-hidden />
+            <X size={16} strokeWidth={1.5} aria-hidden />
           </button>
         </div>
 
         <p className="info-banner small-text">
-          <Link2 size={15} aria-hidden />
+          <Link2 size={16} strokeWidth={1.5} aria-hidden />
           <span>
             Choisissez la fiche client correspondant à chaque dossier ci-dessous. Une fois rattaché,
             le lien reste permanent et l&apos;opération est enregistrée dans le journal des modifications.
@@ -229,9 +229,9 @@ export default function UnlinkedDossiersDialog({ onClose, onOpenClient }: Props)
           </div>
         ) : items.length === 0 ? (
           <div className="empty compact-empty">
-            <CheckCircle2 size={24} color="var(--green)" aria-hidden />
+            <CheckCircle2 size={20} strokeWidth={1.5} color="var(--green)" aria-hidden />
             <strong>Tous les dossiers actifs sont rattachés</strong>
-            <span className="muted small-text">Il ne reste aucun dossier actif sans fiche client associée.</span>
+            <span className="muted small-text">Il ne reste aucun dossier actif sans fiche client associée</span>
             <button type="button" className="btn-secondary small" onClick={onClose}>Fermer</button>
           </div>
         ) : (

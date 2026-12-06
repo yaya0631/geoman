@@ -71,13 +71,13 @@ export default function AuditLogDialog({ onClose, onOpenClient }: Props) {
         <div className="modal-head">
           <h2 id="audit-title">Journal des modifications</h2>
           <button type="button" className="btn-ghost icon" onClick={onClose} aria-label="Fermer le journal">
-            <X size={18} aria-hidden />
+            <X size={16} strokeWidth={1.5} aria-hidden />
           </button>
         </div>
 
         <div className="audit-filters">
           <div className="audit-search">
-            <Search size={16} className="audit-search-icon" aria-hidden />
+            <Search size={16} strokeWidth={1.5} className="audit-search-icon" aria-hidden />
             <input
               type="search"
               value={query}
@@ -123,8 +123,8 @@ export default function AuditLogDialog({ onClose, onOpenClient }: Props) {
             <strong>Aucune entrée dans le journal</strong>
             <span className="muted small-text">
               {query || action !== 'all' || entityType !== 'all'
-                ? 'Aucun événement ne correspond à ces filtres.'
-                : 'Les créations, modifications, déverrouillages et suppressions apparaîtront ici.'}
+                ? 'Aucun événement ne correspond à ces filtres'
+                : 'Les créations, modifications, déverrouillages et suppressions apparaîtront ici'}
             </span>
           </div>
         ) : (
@@ -157,14 +157,14 @@ export default function AuditLogDialog({ onClose, onOpenClient }: Props) {
                   </div>
 
                   {entry.reason && (
-                    <p className="audit-reason">Motif : {entry.reason}</p>
+                    <p className="audit-reason">Motif : {entry.reason}</p>
                   )}
 
                   {entry.changes.length > 0 && (
                     <ul className="audit-changes">
                       {entry.changes.map((c, idx) => (
                         <li key={`${c.field}-${idx}`}>
-                          <span className="audit-field">{auditFieldLabel(c.field)} :</span>{' '}
+                          <span className="audit-field">{auditFieldLabel(c.field)} :</span>{' '}
                           {entry.action === 'update' ? (
                             <>
                               <span className="audit-before">{formatAuditValue(c.field, c.before)}</span>

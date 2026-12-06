@@ -42,7 +42,7 @@ export default class ErrorBoundary extends Component<Props, State> {
                   d="M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="1.8"
+                  strokeWidth="1.5"
                   strokeLinejoin="round"
                 />
               </svg>
@@ -64,7 +64,7 @@ export default class ErrorBoundary extends Component<Props, State> {
           {error.message && (
             <details className="error-details">
               <summary>Détails techniques</summary>
-              <p className="mono">{error.name}: {error.message}</p>
+              <p className="mono">{error.name} : {error.message}</p>
             </details>
           )}
         </div>

@@ -42,7 +42,7 @@ export default function BoxesView({
     return (
       <div className="empty">
         <strong>Aucune boîte enregistrée</strong>
-        <span className="muted">Les boîtes apparaîtront dès que des clients seront classés.</span>
+        <span className="muted">Les boîtes apparaîtront dès que des clients seront classés</span>
       </div>
     )
   }
@@ -60,7 +60,7 @@ export default function BoxesView({
           <li key={b.boite ?? 'none'}>
             <button className={`box ${b.boite == null ? 'none' : ''}`} onClick={() => onOpen(b.boite)}>
               <span className="box-head">
-                {b.boite == null ? <Inbox size={16} aria-hidden /> : <Archive size={16} aria-hidden />}
+                {b.boite == null ? <Inbox size={16} strokeWidth={1.5} aria-hidden /> : <Archive size={16} strokeWidth={1.5} aria-hidden />}
                 <span>{b.boite == null ? 'Non rangés' : <>Boîte <span className="mono">{b.boite}</span></>}</span>
               </span>
               <span className="box-range mono">
