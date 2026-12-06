@@ -11,7 +11,7 @@ function cell(v: unknown): string {
 }
 
 function toCsv(headers: string[], rows: unknown[][]): string {
-  return '﻿' + [headers, ...rows].map(r => r.map(cell).join(SEP)).join('\r\n')
+  return '\uFEFF' + [headers, ...rows].map(r => r.map(cell).join(SEP)).join('\r\n')
 }
 
 function download(name: string, content: string) {
@@ -21,10 +21,12 @@ function download(name: string, content: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-async function all<T>(table: string, cols: string): Promise<T[]> {
+async function all<T>(table: string, cols: string, filter?: (q: any) => any): Promise<T[]> {
   const out: T[] = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from(table).select(cols).range(from, from + 999)
+    let q = supabase.from(table).select(cols).order('id', { ascending: true })
+    if (filter) q = filter(q)
+    const { data, error } = await q.range(from, from + 999)
     if (error) throw error
     const page = (data ?? []) as unknown as T[]
     out.push(...page)
@@ -36,13 +38,21 @@ async function all<T>(table: string, cols: string): Promise<T[]> {
 export async function exportDatabase() {
   const [clients, dossiers, mouvements] = await Promise.all([
     all<Client>('clients', CLIENT_COLS),
-    all<Dossier & { in_trash?: boolean }>('dossiers', 'id, nom, endroit, etat, observations, archived, created_at'),
+    all<Dossier>('dossiers', 'id, client_id, nom, endroit, etat, observations, archived, created_at', q => q.eq('in_trash', false)),
     all<Mouvement>('client_mouvements', 'id, client_id, type, motif, par, created_at'),
   ])
   const day = new Date().toISOString().slice(0, 10)
   const nameOf = new Map(clients.map(c => [c.id, c.nom]))
-  const dossierCount = new Map<string, number>()
-  for (const d of dossiers) dossierCount.set(norm(d.nom), (dossierCount.get(norm(d.nom)) ?? 0) + 1)
+  const countByClientId = new Map<string, number>()
+  const unlinkedByName = new Map<string, number>()
+  for (const d of dossiers) {
+    if (d.client_id) {
+      countByClientId.set(d.client_id, (countByClientId.get(d.client_id) ?? 0) + 1)
+    } else {
+      const k = norm(d.nom)
+      unlinkedByName.set(k, (unlinkedByName.get(k) ?? 0) + 1)
+    }
+  }
   const last = new Map<string, Mouvement>()
   for (const m of mouvements) {
     const prev = last.get(m.client_id)
@@ -54,14 +64,15 @@ export async function exportDatabase() {
     ['N° classement', 'Boîte', 'Code', 'Nom', 'Téléphone', 'Adresse', 'Coordonnées', 'Note', 'Emplacement', 'Dernier mouvement', 'Motif', 'Date archivage', 'Nb dossiers', 'Créé le'],
     sorted.map(c => {
       const m = last.get(c.id)
+      const nbDossiers = (countByClientId.get(c.id) ?? 0) + (unlinkedByName.get(norm(c.nom)) ?? 0)
       return [c.numero, c.boite, c.code, c.nom, c.telephone, c.adresse, c.coordonnees, c.observation,
-        c.en_archive ? 'Dans l\'archive' : 'Sorti', m?.created_at.slice(0, 16).replace('T', ' '), m?.motif,
-        c.date_archivage, dossierCount.get(norm(c.nom)) ?? 0, c.created_at.slice(0, 10)]
+        c.en_archive ? "Dans l'archive" : 'Sorti', m?.created_at.slice(0, 16).replace('T', ' '), m?.motif,
+        c.date_archivage, nbDossiers, c.created_at.slice(0, 10)]
     }),
   ))
   download(`geoman-dossiers-${day}.csv`, toCsv(
     ['N° dossier', 'Client', 'Lieu', 'État', 'Archivé', 'Observations', 'Créé le'],
-    dossiers.map(d => [d.id, d.nom, d.endroit, d.etat, d.archived, d.observations, d.created_at.slice(0, 10)]),
+    dossiers.map(d => [d.id, (d.client_id ? nameOf.get(d.client_id) : null) ?? d.nom, d.endroit, d.etat, d.archived, d.observations, d.created_at.slice(0, 10)]),
   ))
   download(`geoman-historique-${day}.csv`, toCsv(
     ['Date', 'Client', 'Mouvement', 'Motif', 'Par'],

@@ -3,11 +3,11 @@ import { createPortal } from 'react-dom'
 import toast from 'react-hot-toast'
 import { X } from 'lucide-react'
 import { formatError } from '@/lib/errors'
+import type { ClientListItem } from '@/lib/supabase'
 import { useClientMutations } from '@/hooks/useData'
 import { useDialog } from '@/hooks/useDialog'
-import type { ClientRow } from '@/pages/ClientsPage'
 
-type Props = { type: 'sortie' | 'retour'; clients: ClientRow[]; motifs: string[]; onClose: () => void; onDone: () => void }
+type Props = { type: 'sortie' | 'retour'; clients: ClientListItem[]; motifs: string[]; onClose: () => void; onDone: () => void }
 
 // Sortie ou retour groupé : seuls les dossiers dans l'état inverse sont concernés
 export default function BulkMoveDialog({ type, clients, motifs, onClose, onDone }: Props) {

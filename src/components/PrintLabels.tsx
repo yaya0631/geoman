@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import type { ClientRow } from '@/pages/ClientsPage'
+import type { ClientListItem } from '@/lib/supabase'
 
 // Étiquettes de dos de dossier : n° de classement, boîte, nom et code.
 // Rendues hors de l'application et visibles uniquement à l'impression.
-export default function PrintLabels({ clients, onDone }: { clients: ClientRow[]; onDone: () => void }) {
+export default function PrintLabels({ clients, onDone }: { clients: ClientListItem[]; onDone: () => void }) {
   const done = useRef(onDone)
   done.current = onDone
   useEffect(() => {
