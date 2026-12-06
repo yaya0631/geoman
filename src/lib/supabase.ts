@@ -45,7 +45,35 @@ export type Dossier = {
   archived: boolean
   date_depot?: string | null
   statut_paiement?: StatutPaiement | null
+  locked?: boolean
   created_at: string
+}
+
+export type TrashItem = {
+  type: 'client' | 'dossier'
+  id: string
+  label: string
+  detail: string | null
+  deleted_at: string
+  eligible_at: string
+  can_purge: boolean
+  dossiers_count: number
+}
+
+export type TrashData = {
+  retention_days: number
+  items: TrashItem[]
+}
+
+export type AuditEntry = {
+  id: string
+  action: 'modification' | 'corbeille' | 'restauration' | 'suppression_definitive'
+  before_data: Record<string, unknown> | null
+  after_data: Record<string, unknown> | null
+  actor_email: string | null
+  created_at: string
+  entity_type?: 'client' | 'dossier'
+  entity_id?: string
 }
 
 export type ClientListItem = Client & {

@@ -3,6 +3,7 @@ import {
   supabase,
   CLIENT_COLS,
   type AdminSuggestions,
+  type AuditEntry,
   type BoxesSummaryData,
   type Client,
   type ClientDetailData,
@@ -13,6 +14,7 @@ import {
   type Mouvement,
   type NextClientSuggestion,
   type StatutPaiement,
+  type TrashData,
 } from '@/lib/supabase'
 import { toAppError } from '@/lib/errors'
 import type { UserRole } from '@/hooks/useRole'
@@ -25,6 +27,8 @@ const ADMIN_SUGGESTIONS = ['admin-suggestions']
 const NEXT_CLIENT = ['next-client-suggestion']
 const CLIENT_FORM_CHECK = ['client-form-check']
 const MOUVEMENTS = ['mouvements']
+const TRASH = ['trash']
+const AUDIT = ['audit']
 
 export const PAGE_SIZE = 60
 
@@ -173,6 +177,67 @@ export function useMouvements(clientId: string, enabled = true) {
   })
 }
 
+export function useTrash(enabled = false) {
+  return useQuery<TrashData>({
+    queryKey: TRASH,
+    enabled,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_trash_items')
+      if (error) throw toAppError(error, 'Impossible de charger la corbeille.')
+      return (data ?? { retention_days: 30, items: [] }) as TrashData
+    },
+  })
+}
+
+export function useEntityAudit(clientId: string, dossierIds: string[], enabled = false) {
+  return useQuery<AuditEntry[]>({
+    queryKey: [...AUDIT, clientId, dossierIds],
+    enabled,
+    queryFn: async () => {
+      const entities: { type: 'client' | 'dossier'; id: string }[] = [
+        { type: 'client', id: clientId },
+        ...dossierIds.map(id => ({ type: 'dossier' as const, id })),
+      ]
+      const pages = await Promise.all(entities.map(async entity => {
+        const { data, error } = await supabase.rpc('get_entity_audit', {
+          p_entity_type: entity.type,
+          p_entity_id: entity.id,
+        })
+        if (error) throw toAppError(error, "Impossible de charger le journal d'audit.")
+        return ((data ?? []) as AuditEntry[]).map(row => ({ ...row, entity_type: entity.type, entity_id: entity.id }))
+      }))
+      return pages.flat().sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 20)
+    },
+  })
+}
+
+export function useTrashMutations() {
+  const qc = useQueryClient()
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: TRASH })
+    qc.invalidateQueries({ queryKey: CLIENTS_SEARCH })
+    qc.invalidateQueries({ queryKey: CLIENTS_STATS })
+    qc.invalidateQueries({ queryKey: CLIENT_DETAIL })
+    qc.invalidateQueries({ queryKey: BOXES_SUMMARY })
+    qc.invalidateQueries({ queryKey: AUDIT })
+  }
+  const restore = useMutation({
+    mutationFn: async ({ type, id }: { type: 'client' | 'dossier'; id: string }) => {
+      const { error } = await supabase.rpc('restore_trash_item', { p_type: type, p_id: id })
+      if (error) throw toAppError(error, 'Impossible de restaurer cet élément.')
+    },
+    onSuccess: invalidate,
+  })
+  const purge = useMutation({
+    mutationFn: async ({ type, id }: { type: 'client' | 'dossier'; id: string }) => {
+      const { error } = await supabase.rpc('purge_trash_item', { p_type: type, p_id: id })
+      if (error) throw toAppError(error, 'Impossible de supprimer définitivement cet élément.')
+    },
+    onSuccess: invalidate,
+  })
+  return { restore, purge }
+}
+
 export type ClientInput = Pick<Client, 'nom' | 'telephone' | 'adresse' | 'coordonnees' | 'observation' | 'code' | 'numero' | 'boite'>
 
 export function useClientMutations() {
@@ -184,6 +249,7 @@ export function useClientMutations() {
     qc.invalidateQueries({ queryKey: BOXES_SUMMARY })
     qc.invalidateQueries({ queryKey: NEXT_CLIENT })
     qc.invalidateQueries({ queryKey: CLIENT_FORM_CHECK })
+    qc.invalidateQueries({ queryKey: AUDIT })
   }
 
   const create = useMutation({
@@ -213,24 +279,23 @@ export function useClientMutations() {
   })
 
   const update = useMutation({
-    mutationFn: async ({ id, oldNom, ...patch }: Partial<ClientInput> & { id: string; oldNom?: string }) => {
+    mutationFn: async ({ id, oldNom: _oldNom, ...patch }: Partial<ClientInput> & { id: string; oldNom?: string }) => {
       const { error } = await supabase.from('clients').update(patch).eq('id', id)
       if (error) throw toAppError(error, "Impossible d'enregistrer les modifications.")
-      // Synchronise aussi dossiers.nom pour les dossiers liés par client_id (sans toucher d'éventuels homonymes)
-      if (patch.nom && oldNom && patch.nom !== oldNom) {
-        const r = await supabase.from('dossiers').update({ nom: patch.nom }).eq('client_id', id)
-        if (r.error) throw toAppError(r.error, "Le client a été renommé, mais ses dossiers n'ont pas pu être mis à jour.")
-      }
     },
     onSuccess: invalidateClients,
   })
 
   const remove = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('clients').delete().eq('id', id)
-      if (error) throw toAppError(error, 'Impossible de supprimer ce client.')
+      const { error } = await supabase.rpc('trash_client', { p_client_id: id })
+      if (error) throw toAppError(error, 'Impossible de placer ce client dans la corbeille.')
     },
-    onSuccess: invalidateClients,
+    onSuccess: () => {
+      invalidateClients()
+      qc.invalidateQueries({ queryKey: TRASH })
+      qc.invalidateQueries({ queryKey: AUDIT })
+    },
   })
 
   // Sortie ou retour atomique côté base de données (une seule requête transactionnelle)
@@ -278,6 +343,7 @@ export function useDossierMutations() {
     qc.invalidateQueries({ queryKey: CLIENTS_SEARCH })
     qc.invalidateQueries({ queryKey: CLIENTS_STATS })
     qc.invalidateQueries({ queryKey: ADMIN_SUGGESTIONS })
+    qc.invalidateQueries({ queryKey: AUDIT })
   }
 
   const create = useMutation({
@@ -299,5 +365,17 @@ export function useDossierMutations() {
     onSuccess: invalidateDossiers,
   })
 
-  return { create, update }
+  const remove = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.rpc('trash_dossier', { p_dossier_id: id })
+      if (error) throw toAppError(error, 'Impossible de placer ce dossier dans la corbeille.')
+    },
+    onSuccess: () => {
+      invalidateDossiers()
+      qc.invalidateQueries({ queryKey: TRASH })
+      qc.invalidateQueries({ queryKey: AUDIT })
+    },
+  })
+
+  return { create, update, remove }
 }

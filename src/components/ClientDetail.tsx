@@ -1,7 +1,7 @@
 import { useEffect, useState, type HTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import toast from 'react-hot-toast'
-import { AlertTriangle, Archive, ArrowDownToLine, ArrowUpFromLine, ChevronDown, MapPin, Phone, Plus, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Archive, ArrowDownToLine, ArrowUpFromLine, ChevronDown, Lock, MapPin, Phone, Plus, Trash2, X } from 'lucide-react'
 import { initials, fmtDate } from '@/lib/search'
 import { formatError } from '@/lib/errors'
 import {
@@ -13,7 +13,7 @@ import {
   type Statut,
   type StatutPaiement,
 } from '@/lib/supabase'
-import { useClientMutations, useDossierMutations, useMouvements, type ClientInput } from '@/hooks/useData'
+import { useClientMutations, useDossierMutations, useEntityAudit, useMouvements, type ClientInput } from '@/hooks/useData'
 import { useDialog } from '@/hooks/useDialog'
 
 const MAPS_HOSTS = new Set(["maps.app.goo.gl", "goo.gl", "maps.google.com", "www.google.com", "google.com"])
@@ -140,6 +140,7 @@ export default function ClientDetail({
   const { update, remove, move } = useClientMutations()
   const dossierM = useDossierMutations()
   const mouvementsQ = useMouvements(client.id, isAdmin)
+  const auditQ = useEntityAudit(client.id, dossiers.map(d => d.id), isAdmin)
   const [prisPar, setPrisPar] = useState('')
   const [motif, setMotif] = useState('')
   const [askMove, setAskMove] = useState(false)
@@ -224,12 +225,21 @@ export default function ClientDetail({
       onError: err => toast.error(formatError(err, 'Impossible de modifier la date de dépôt.')),
     })
 
+  const deleteDossier = (d: Dossier) => {
+    if (!isAdmin || d.locked) return
+    if (!confirm(`Placer le dossier « ${d.id} » dans la corbeille ?`)) return
+    dossierM.remove.mutate(d.id, {
+      onSuccess: () => toast.success('Dossier placé dans la corbeille'),
+      onError: err => toast.error(formatError(err, 'Impossible de supprimer ce dossier.')),
+    })
+  }
+
   const del = () => {
     if (!isAdmin) return
-    if (!confirm(`Supprimer définitivement le client « ${client.nom} » ? Ses dossiers sont conservés.`)) return
+    if (!confirm(`Placer le client « ${client.nom} » et ses dossiers dans la corbeille ? Ils resteront restaurables pendant 30 jours.`)) return
     remove.mutate(client.id, {
-      onSuccess: () => { toast.success('Client supprimé'); onClose() },
-      onError: err => toast.error(formatError(err, 'Impossible de supprimer ce client.')),
+      onSuccess: () => { toast.success('Client placé dans la corbeille'); onClose() },
+      onError: err => toast.error(formatError(err, 'Impossible de placer ce client dans la corbeille.')),
     })
   }
 
@@ -413,6 +423,7 @@ export default function ClientDetail({
               {dossiers.map(d => {
                 const s = statutOf(d)
                 const p: StatutPaiement = d.statut_paiement ?? 'paye'
+                const locked = d.locked === true
                 const unpaid = isAdmin ? unpaidNotice(d) : null
                 return (
                   <li key={d.id} className="dossier">
@@ -421,17 +432,18 @@ export default function ClientDetail({
                       {isAdmin ? (
                         <div className="dossier-pills">
                           <span className={`badge-select-wrap ${s}`}>
-                            <select className={`badge-select ${s}`} value={s} onChange={e => changeStatut(d.id, e.target.value as Statut)} aria-label={`Statut du dossier ${d.id}`}>
+                            <select className={`badge-select ${s}`} value={s} disabled={locked} onChange={e => changeStatut(d.id, e.target.value as Statut)} aria-label={`Statut du dossier ${d.id}`}>
                               {(Object.keys(STATUT_LABEL) as Statut[]).map(k => <option key={k} value={k}>{STATUT_LABEL[k]}</option>)}
                             </select>
                             <ChevronDown size={14} className="badge-select-arrow" aria-hidden />
                           </span>
                           <span className={`badge-select-wrap ${p}`}>
-                            <select className={`badge-select ${p}`} value={p} onChange={e => changePaiement(d.id, e.target.value as StatutPaiement)} aria-label={`Paiement du dossier ${d.id}`}>
+                            <select className={`badge-select ${p}`} value={p} disabled={locked} onChange={e => changePaiement(d.id, e.target.value as StatutPaiement)} aria-label={`Paiement du dossier ${d.id}`}>
                               {PAIEMENT_OPTIONS.map(k => <option key={k} value={k}>{PAIEMENT_LABEL[k]}</option>)}
                             </select>
                             <ChevronDown size={14} className="badge-select-arrow" aria-hidden />
                           </span>
+                          {locked && <span className="badge locked" title="Dossier terminé et payé : modifications verrouillées"><Lock size={12} /> Verrouillé</span>}
                         </div>
                       ) : (
                         <span className={`badge ${s}`}>{STATUT_LABEL[s]}</span>
@@ -453,11 +465,17 @@ export default function ClientDetail({
                             type="date"
                             className="date-inline"
                             value={d.date_depot ?? ''}
+                            disabled={locked}
                             onChange={e => changeDateDepot(d.id, e.target.value)}
                             aria-label={`Date de dépôt du dossier ${d.id}`}
                           />
                         </label>
                         {d.endroit && <span className="muted small-text">{d.endroit}</span>}
+                        {!locked && (
+                          <button className="dossier-trash" onClick={() => deleteDossier(d)} disabled={dossierM.remove.isPending} aria-label={`Placer le dossier ${d.id} dans la corbeille`} title="Placer dans la corbeille">
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <span className="muted small-text">{d.endroit ? `${d.endroit} · ` : ''}{fmtDate(d.created_at)}</span>
@@ -494,7 +512,37 @@ export default function ClientDetail({
         )}
 
         {isAdmin && (
-          <button className="btn-danger" onClick={del}><Trash2 size={15} aria-hidden /> Supprimer ce client</button>
+          <section className="drawer-section">
+            <h3>Journal des modifications <span className="muted">{auditQ.data?.length ?? ''}</span></h3>
+            {auditQ.isLoading ? <p className="muted small-text">Chargement…</p>
+              : auditQ.error ? <p className="muted small-text">Journal indisponible pour le moment.</p>
+              : !auditQ.data?.length ? <p className="muted small-text">Aucune modification enregistrée depuis l’étape 6.</p>
+              : (
+                <ol className="audit-list">
+                  {auditQ.data.map(a => (
+                    <li key={a.id}>
+                      <span className="audit-dot" aria-hidden />
+                      <div>
+                        <strong>
+                          {a.action === 'corbeille' ? 'Placé dans la corbeille'
+                            : a.action === 'restauration' ? 'Restauré'
+                              : a.action === 'suppression_definitive' ? 'Supprimé définitivement'
+                                : 'Modification enregistrée'}
+                        </strong>
+                        <span className="muted small-text">
+                          {a.entity_type === 'dossier' ? `Dossier ${a.entity_id} · ` : 'Client · '}
+                          {fmtDateTime(a.created_at)}{a.actor_email ? ` · ${a.actor_email}` : ''}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+          </section>
+        )}
+
+        {isAdmin && (
+          <button className="btn-danger" onClick={del}><Trash2 size={15} aria-hidden /> Placer ce client dans la corbeille</button>
         )}
       </aside>
     </div>,

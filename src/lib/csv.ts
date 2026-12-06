@@ -37,7 +37,7 @@ async function all<T>(table: string, cols: string, filter?: (q: any) => any): Pr
 // Exporte toute la base (indépendamment des filtres affichés) en 3 fichiers CSV
 export async function exportDatabase() {
   const [clients, dossiers, mouvements] = await Promise.all([
-    all<Client>('clients', CLIENT_COLS),
+    all<Client>('clients', CLIENT_COLS, q => q.eq('in_trash', false)),
     all<Dossier>('dossiers', 'id, client_id, nom, endroit, etat, observations, archived, date_depot, statut_paiement, created_at', q => q.eq('in_trash', false)),
     all<Mouvement>('client_mouvements', 'id, client_id, type, pris_par, motif, par, created_at'),
   ])

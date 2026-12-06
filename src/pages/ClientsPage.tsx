@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, Download, LayoutGrid, List, LogOut, Plus, Printer, Search, X } from 'lucide-react'
+import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, Download, LayoutGrid, List, LogOut, Plus, Printer, Search, Trash2, X } from 'lucide-react'
 import { exportDatabase } from '@/lib/csv'
 import { formatError } from '@/lib/errors'
 import { supabase, STATUT_LABEL, type ClientListItem, type Statut } from '@/lib/supabase'
@@ -21,6 +21,7 @@ import ClientForm from '@/components/ClientForm'
 import BoxesView from '@/components/BoxesView'
 import BulkMoveDialog from '@/components/BulkMoveDialog'
 import PrintLabels from '@/components/PrintLabels'
+import TrashDialog from '@/components/TrashDialog'
 
 type Filtre = 'tous' | Statut
 const FILTRES: { key: Filtre; label: string }[] = [
@@ -32,7 +33,7 @@ const FILTRES: { key: Filtre; label: string }[] = [
 type Lieu = 'tous' | 'in' | 'out'
 type Tri = 'numero' | 'boite' | 'nom' | 'adresse' | 'recent'
 type Vue = 'liste' | 'boites'
-type OverlayModal = 'create' | 'bulk-sortie' | 'bulk-retour'
+type OverlayModal = 'create' | 'bulk-sortie' | 'bulk-retour' | 'trash'
 type OverlayLocationState = {
   geomanOverlay?: string
   modal?: OverlayModal
@@ -144,6 +145,7 @@ export default function ClientsPage() {
       : isAdmin && activeModal === 'bulk-retour'
         ? 'retour'
         : null
+  const trashOpen = isAdmin && activeModal === 'trash'
 
   const effectiveImpayesOnly = isAdmin && impayesOnly
   const statsQ = useClientsStats(role)
@@ -307,7 +309,7 @@ export default function ClientsPage() {
     }
   }, [rawSelectedId, selectedId, roleLoading, detailQ.isLoading, detailQ.isFetching, detailQ.error, detailQ.data, searchParams, setSearchParams])
 
-  const overlayOpen = Boolean(selectedClient || creating || showBulk)
+  const overlayOpen = Boolean(selectedClient || creating || showBulk || trashOpen)
 
   // Raccourcis : « / » rechercher, ↑/↓ naviguer dans la liste, « N » nouveau client (admin), « V » liste / boîtes, Échap vide la sélection
   useEffect(() => {
@@ -406,6 +408,9 @@ export default function ClientsPage() {
           </div>
           {isAdmin && (
             <div className="hero-actions">
+              <button className="btn-secondary" onClick={() => openModal('trash')}>
+                <Trash2 size={16} aria-hidden /> Corbeille
+              </button>
               <button className="btn-secondary" onClick={runExport} disabled={exporting || statsLoading}>
                 <Download size={16} aria-hidden /> {exporting ? 'Export en cours…' : 'Exporter en CSV'}
               </button>
@@ -649,6 +654,7 @@ export default function ClientsPage() {
         />
       )}
       {isAdmin && printing && <PrintLabels clients={pickedRows} onDone={() => setPrinting(false)} />}
+      {trashOpen && <TrashDialog onClose={closeOverlay} />}
     </div>
   )
 }
