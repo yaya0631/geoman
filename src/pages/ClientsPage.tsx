@@ -2,7 +2,22 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, Download, LayoutGrid, List, LogOut, Plus, Printer, Search, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Check,
+  Download,
+  History,
+  LayoutGrid,
+  List,
+  LogOut,
+  Plus,
+  Printer,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { exportDatabase } from '@/lib/csv'
 import { formatError } from '@/lib/errors'
 import { supabase, STATUT_LABEL, type ClientListItem, type Statut } from '@/lib/supabase'
@@ -21,6 +36,8 @@ import ClientForm from '@/components/ClientForm'
 import BoxesView from '@/components/BoxesView'
 import BulkMoveDialog from '@/components/BulkMoveDialog'
 import PrintLabels from '@/components/PrintLabels'
+import TrashDialog from '@/components/TrashDialog'
+import AuditLogDialog from '@/components/AuditLogDialog'
 
 type Filtre = 'tous' | Statut
 const FILTRES: { key: Filtre; label: string }[] = [
@@ -32,7 +49,7 @@ const FILTRES: { key: Filtre; label: string }[] = [
 type Lieu = 'tous' | 'in' | 'out'
 type Tri = 'numero' | 'boite' | 'nom' | 'adresse' | 'recent'
 type Vue = 'liste' | 'boites'
-type OverlayModal = 'create' | 'bulk-sortie' | 'bulk-retour'
+type OverlayModal = 'create' | 'bulk-sortie' | 'bulk-retour' | 'trash' | 'audit'
 type OverlayLocationState = {
   geomanOverlay?: string
   modal?: OverlayModal
@@ -138,6 +155,8 @@ export default function ClientsPage() {
   const hasSessionOverlay = locState?.geomanOverlay === SESSION_OVERLAY_TOKEN
   const activeModal = hasSessionOverlay ? locState?.modal ?? null : null
   const creating = isAdmin && activeModal === 'create'
+  const showTrash = isAdmin && activeModal === 'trash'
+  const showAudit = isAdmin && activeModal === 'audit'
   const bulk: 'sortie' | 'retour' | null =
     isAdmin && activeModal === 'bulk-sortie'
       ? 'sortie'
@@ -280,6 +299,7 @@ export default function ClientsPage() {
   const impayesClients = isAdmin ? (stats?.count_impayes_1m ?? 0) : 0
   const impayesDossiers = isAdmin ? (stats?.count_impayes_dossiers_1m ?? 0) : 0
   const impayes3m = isAdmin ? (stats?.count_impayes_3m ?? 0) : 0
+  const trashTotal = isAdmin ? (stats?.trash_total_count ?? 0) : 0
 
   const pickedRows = useMemo(
     () => [...picked.values()].map(item => visibleById.get(item.id) ?? item),
@@ -292,7 +312,7 @@ export default function ClientsPage() {
   const selectedDossiers = detailQ.data?.dossiers ?? []
   const dossiersLoading = Boolean(selectedId && !detailQ.data && (detailQ.isLoading || detailQ.isFetching))
 
-  // Nettoie un paramètre ?client= invalide ou supprimé
+  // Nettoie un paramètre ?client= invalide ou déplacé en corbeille
   useEffect(() => {
     if (rawSelectedId && !selectedId) {
       const next = new URLSearchParams(searchParams)
@@ -307,7 +327,7 @@ export default function ClientsPage() {
     }
   }, [rawSelectedId, selectedId, roleLoading, detailQ.isLoading, detailQ.isFetching, detailQ.error, detailQ.data, searchParams, setSearchParams])
 
-  const overlayOpen = Boolean(selectedClient || creating || showBulk)
+  const overlayOpen = Boolean(selectedClient || creating || showBulk || showTrash || showAudit)
 
   // Raccourcis : « / » rechercher, ↑/↓ naviguer dans la liste, « N » nouveau client (admin), « V » liste / boîtes, Échap vide la sélection
   useEffect(() => {
@@ -406,6 +426,13 @@ export default function ClientsPage() {
           </div>
           {isAdmin && (
             <div className="hero-actions">
+              <button className="btn-secondary" onClick={() => openModal('audit')} title="Journal des modifications du bureau">
+                <History size={16} aria-hidden /> Journal
+              </button>
+              <button className="btn-secondary" onClick={() => openModal('trash')} title="Éléments supprimés (récupérables 30 jours)">
+                <Trash2 size={16} aria-hidden /> Corbeille
+                {trashTotal > 0 && <span className="btn-count">{trashTotal}</span>}
+              </button>
               <button className="btn-secondary" onClick={runExport} disabled={exporting || statsLoading}>
                 <Download size={16} aria-hidden /> {exporting ? 'Export en cours…' : 'Exporter en CSV'}
               </button>
@@ -627,6 +654,7 @@ export default function ClientsPage() {
           motifs={suggestionsQ.data?.motifs ?? []}
           objets={suggestionsQ.data?.objets ?? []}
           isAdmin={isAdmin}
+          onTrashed={id => setPicked(p => { if (!p.has(id)) return p; const next = new Map(p); next.delete(id); return next })}
           onClose={closeOverlay}
         />
       )}
@@ -646,6 +674,13 @@ export default function ClientsPage() {
           motifs={suggestionsQ.data?.motifs ?? []}
           onClose={closeOverlay}
           onDone={() => { setPicked(new Map()); closeOverlay() }}
+        />
+      )}
+      {showTrash && <TrashDialog onClose={closeOverlay} />}
+      {showAudit && (
+        <AuditLogDialog
+          onClose={closeOverlay}
+          onOpenClient={id => openClient(id)}
         />
       )}
       {isAdmin && printing && <PrintLabels clients={pickedRows} onDone={() => setPrinting(false)} />}

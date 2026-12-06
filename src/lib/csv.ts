@@ -34,13 +34,17 @@ async function all<T>(table: string, cols: string, filter?: (q: any) => any): Pr
   }
 }
 
-// Exporte toute la base (indépendamment des filtres affichés) en 3 fichiers CSV
+// Exporte toute la base active (hors corbeille, indépendamment des filtres affichés) en 3 fichiers CSV
 export async function exportDatabase() {
-  const [clients, dossiers, mouvements] = await Promise.all([
-    all<Client>('clients', CLIENT_COLS),
+  const [clients, rawDossiers, rawMouvements] = await Promise.all([
+    all<Client>('clients', CLIENT_COLS, q => q.eq('in_trash', false)),
     all<Dossier>('dossiers', 'id, client_id, nom, endroit, etat, observations, archived, date_depot, statut_paiement, created_at', q => q.eq('in_trash', false)),
     all<Mouvement>('client_mouvements', 'id, client_id, type, pris_par, motif, par, created_at'),
   ])
+  const activeClientIds = new Set(clients.map(c => c.id))
+  const dossiers = rawDossiers.filter(d => !d.client_id || activeClientIds.has(d.client_id))
+  const mouvements = rawMouvements.filter(m => activeClientIds.has(m.client_id))
+
   const day = new Date().toISOString().slice(0, 10)
   const nameOf = new Map(clients.map(c => [c.id, c.nom]))
   const countByClientId = new Map<string, number>()

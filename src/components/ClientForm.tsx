@@ -135,8 +135,13 @@ export default function ClientForm({ initialName = '', onClose, onCreated, onOpe
         </div>
         {(numeroPris || codePris) && (
           <p className="field-error" id="form-error" role="alert">
-            {numeroPris ? `Le n° ${numero} est déjà attribué à ${numeroPris.nom}. Choisissez un autre numéro.`
-              : `Le code « ${code} » est déjà utilisé par ${codePris!.nom}.`}
+            {numeroPris
+              ? numeroPris.in_trash
+                ? `Le n° ${numero} est réservé par « ${numeroPris.nom} » dans la corbeille (pendant 30 jours). Choisissez un autre numéro.`
+                : `Le n° ${numero} est déjà attribué à ${numeroPris.nom}. Choisissez un autre numéro.`
+              : codePris!.in_trash
+                ? `Le code « ${code} » est réservé par « ${codePris!.nom} » dans la corbeille (pendant 30 jours).`
+                : `Le code « ${code} » est déjà utilisé par ${codePris!.nom}.`}
           </p>
         )}
 

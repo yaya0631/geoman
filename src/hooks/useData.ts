@@ -3,6 +3,10 @@ import {
   supabase,
   CLIENT_COLS,
   type AdminSuggestions,
+  type AuditAction,
+  type AuditEntityType,
+  type AuditLogItem,
+  type AuditLogPage,
   type BoxesSummaryData,
   type Client,
   type ClientDetailData,
@@ -13,6 +17,7 @@ import {
   type Mouvement,
   type NextClientSuggestion,
   type StatutPaiement,
+  type TrashListData,
 } from '@/lib/supabase'
 import { toAppError } from '@/lib/errors'
 import type { UserRole } from '@/hooks/useRole'
@@ -25,8 +30,12 @@ const ADMIN_SUGGESTIONS = ['admin-suggestions']
 const NEXT_CLIENT = ['next-client-suggestion']
 const CLIENT_FORM_CHECK = ['client-form-check']
 const MOUVEMENTS = ['mouvements']
+const TRASH_LIST = ['trash-list']
+const CLIENT_AUDIT_LOG = ['client-audit-log']
+const AUDIT_LOG = ['audit-log']
 
 export const PAGE_SIZE = 60
+export const AUDIT_PAGE_SIZE = 40
 
 export type ClientsSearchParams = {
   query: string
@@ -35,6 +44,12 @@ export type ClientsSearchParams = {
   impayesOnly: boolean
   boite: number | 'none' | null
   tri: 'numero' | 'boite' | 'nom' | 'adresse' | 'recent'
+}
+
+export type AuditLogParams = {
+  action: 'all' | AuditAction
+  entityType: 'all' | AuditEntityType
+  query: string
 }
 
 export function useClientsStats(role: UserRole | null) {
@@ -173,6 +188,60 @@ export function useMouvements(clientId: string, enabled = true) {
   })
 }
 
+// Journal des modifications d'un client et de ses dossiers (réservé aux admins)
+export function useClientAuditLog(clientId: string, enabled = false) {
+  return useQuery<AuditLogItem[]>({
+    queryKey: [...CLIENT_AUDIT_LOG, clientId],
+    enabled: enabled && !!clientId,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_client_audit_log', {
+        p_client_id: clientId,
+        p_limit: 30,
+      })
+      if (error) throw toAppError(error, 'Impossible de charger le journal des modifications.')
+      return (data ?? []) as AuditLogItem[]
+    },
+  })
+}
+
+// Journal global des modifications du bureau (réservé aux admins)
+export function useAuditLog(params: AuditLogParams, enabled = false) {
+  return useInfiniteQuery<AuditLogPage>({
+    queryKey: [...AUDIT_LOG, params],
+    enabled,
+    initialPageParam: 0,
+    placeholderData: keepPreviousData,
+    queryFn: async ({ pageParam }) => {
+      const { data, error } = await supabase.rpc('get_audit_log', {
+        p_action: params.action,
+        p_entity_type: params.entityType,
+        p_query: params.query,
+        p_limit: AUDIT_PAGE_SIZE,
+        p_offset: pageParam as number,
+      })
+      if (error) throw toAppError(error, 'Impossible de charger le journal des modifications.')
+      return (data ?? { total: 0, items: [] }) as AuditLogPage
+    },
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.items.length, 0)
+      return loaded < lastPage.total ? loaded : undefined
+    },
+  })
+}
+
+// Contenu de la corbeille (réservé aux admins)
+export function useTrashList(enabled = false) {
+  return useQuery<TrashListData>({
+    queryKey: TRASH_LIST,
+    enabled,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('list_trash')
+      if (error) throw toAppError(error, 'Impossible de charger la corbeille.')
+      return (data ?? { retention_days: 30, clients: [], dossiers: [] }) as TrashListData
+    },
+  })
+}
+
 export type ClientInput = Pick<Client, 'nom' | 'telephone' | 'adresse' | 'coordonnees' | 'observation' | 'code' | 'numero' | 'boite'>
 
 export function useClientMutations() {
@@ -184,6 +253,9 @@ export function useClientMutations() {
     qc.invalidateQueries({ queryKey: BOXES_SUMMARY })
     qc.invalidateQueries({ queryKey: NEXT_CLIENT })
     qc.invalidateQueries({ queryKey: CLIENT_FORM_CHECK })
+    qc.invalidateQueries({ queryKey: TRASH_LIST })
+    qc.invalidateQueries({ queryKey: CLIENT_AUDIT_LOG })
+    qc.invalidateQueries({ queryKey: AUDIT_LOG })
   }
 
   const create = useMutation({
@@ -212,23 +284,22 @@ export function useClientMutations() {
     },
   })
 
+  // La synchronisation de dossiers.nom sur les dossiers non verrouillés est assurée côté base
+  // (trigger v12) pour ne jamais échouer sur un dossier verrouillé.
   const update = useMutation({
-    mutationFn: async ({ id, oldNom, ...patch }: Partial<ClientInput> & { id: string; oldNom?: string }) => {
+    mutationFn: async ({ id, ...patch }: Partial<ClientInput> & { id: string }) => {
       const { error } = await supabase.from('clients').update(patch).eq('id', id)
       if (error) throw toAppError(error, "Impossible d'enregistrer les modifications.")
-      // Synchronise aussi dossiers.nom pour les dossiers liés par client_id (sans toucher d'éventuels homonymes)
-      if (patch.nom && oldNom && patch.nom !== oldNom) {
-        const r = await supabase.from('dossiers').update({ nom: patch.nom }).eq('client_id', id)
-        if (r.error) throw toAppError(r.error, "Le client a été renommé, mais ses dossiers n'ont pas pu être mis à jour.")
-      }
     },
     onSuccess: invalidateClients,
   })
 
-  const remove = useMutation({
+  // Mise en corbeille sûre (atomique avec les dossiers liés modifiables)
+  const trash = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('clients').delete().eq('id', id)
-      if (error) throw toAppError(error, 'Impossible de supprimer ce client.')
+      const { data, error } = await supabase.rpc('trash_client', { p_client_id: id })
+      if (error) throw toAppError(error, 'Impossible de mettre ce client à la corbeille.')
+      return (data ?? { client_id: id, dossiers_trashed: 0 }) as { client_id: string; dossiers_trashed: number }
     },
     onSuccess: invalidateClients,
   })
@@ -262,7 +333,7 @@ export function useClientMutations() {
     },
   })
 
-  return { create, update, remove, move }
+  return { create, update, trash, move }
 }
 
 type DossierInput = Pick<Dossier, 'id' | 'nom' | 'endroit' | 'etat' | 'observations' | 'archived'> & {
@@ -278,6 +349,9 @@ export function useDossierMutations() {
     qc.invalidateQueries({ queryKey: CLIENTS_SEARCH })
     qc.invalidateQueries({ queryKey: CLIENTS_STATS })
     qc.invalidateQueries({ queryKey: ADMIN_SUGGESTIONS })
+    qc.invalidateQueries({ queryKey: TRASH_LIST })
+    qc.invalidateQueries({ queryKey: CLIENT_AUDIT_LOG })
+    qc.invalidateQueries({ queryKey: AUDIT_LOG })
   }
 
   const create = useMutation({
@@ -299,5 +373,87 @@ export function useDossierMutations() {
     onSuccess: invalidateDossiers,
   })
 
-  return { create, update }
+  const trash = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.rpc('trash_dossier', { p_dossier_id: id })
+      if (error) throw toAppError(error, 'Impossible de mettre ce dossier à la corbeille.')
+    },
+    onSuccess: invalidateDossiers,
+  })
+
+  const unlock = useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      const { error } = await supabase.rpc('unlock_dossier', { p_dossier_id: id, p_reason: reason })
+      if (error) throw toAppError(error, 'Impossible de déverrouiller ce dossier.')
+    },
+    onSuccess: invalidateDossiers,
+  })
+
+  const relock = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.rpc('relock_dossier', { p_dossier_id: id })
+      if (error) throw toAppError(error, 'Impossible de reverrouiller ce dossier.')
+    },
+    onSuccess: invalidateDossiers,
+  })
+
+  return { create, update, trash, unlock, relock }
+}
+
+export function useTrashMutations() {
+  const qc = useQueryClient()
+  const invalidateAll = () => {
+    qc.invalidateQueries({ queryKey: TRASH_LIST })
+    qc.invalidateQueries({ queryKey: CLIENTS_SEARCH })
+    qc.invalidateQueries({ queryKey: CLIENTS_STATS })
+    qc.invalidateQueries({ queryKey: CLIENT_DETAIL })
+    qc.invalidateQueries({ queryKey: BOXES_SUMMARY })
+    qc.invalidateQueries({ queryKey: NEXT_CLIENT })
+    qc.invalidateQueries({ queryKey: CLIENT_FORM_CHECK })
+    qc.invalidateQueries({ queryKey: ADMIN_SUGGESTIONS })
+    qc.invalidateQueries({ queryKey: CLIENT_AUDIT_LOG })
+    qc.invalidateQueries({ queryKey: AUDIT_LOG })
+  }
+
+  const restoreClient = useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error } = await supabase.rpc('restore_client', { p_client_id: id })
+      if (error) throw toAppError(error, 'Impossible de restaurer ce client.')
+      return (data ?? { client_id: id, dossiers_restored: 0 }) as { client_id: string; dossiers_restored: number }
+    },
+    onSuccess: invalidateAll,
+  })
+
+  const restoreDossier = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.rpc('restore_dossier', { p_dossier_id: id })
+      if (error) throw toAppError(error, 'Impossible de restaurer ce dossier.')
+    },
+    onSuccess: invalidateAll,
+  })
+
+  const purgeClient = useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error } = await supabase.rpc('purge_trashed_client', {
+        p_client_id: id,
+        p_confirm: true,
+      })
+      if (error) throw toAppError(error, 'Impossible de supprimer définitivement ce client.')
+      return (data ?? { purged_client_id: id, dossiers_purged: 0 }) as { purged_client_id: string; dossiers_purged: number }
+    },
+    onSuccess: invalidateAll,
+  })
+
+  const purgeDossier = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.rpc('purge_trashed_dossier', {
+        p_dossier_id: id,
+        p_confirm: true,
+      })
+      if (error) throw toAppError(error, 'Impossible de supprimer définitivement ce dossier.')
+    },
+    onSuccess: invalidateAll,
+  })
+
+  return { restoreClient, restoreDossier, purgeClient, purgeDossier }
 }
