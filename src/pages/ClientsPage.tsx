@@ -1,8 +1,10 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, Download, LayoutGrid, List, LogOut, Plus, Printer, Search, X } from 'lucide-react'
 import { exportDatabase } from '@/lib/csv'
+import { formatError } from '@/lib/errors'
 import { supabase, statutOf, STATUT_LABEL, type Client, type Dossier, type Statut } from '@/lib/supabase'
 import { norm, fmtDate } from '@/lib/search'
 import { useClients, useDossiers, useMouvementsIndex } from '@/hooks/useData'
@@ -24,6 +26,67 @@ const FILTRES: { key: Filtre; label: string }[] = [
 type Lieu = 'tous' | 'in' | 'out'
 type Tri = 'numero' | 'boite' | 'nom' | 'adresse' | 'recent'
 type Vue = 'liste' | 'boites'
+type OverlayModal = 'create' | 'bulk-sortie' | 'bulk-retour'
+type OverlayLocationState = {
+  geomanOverlay?: string
+  modal?: OverlayModal
+} | null
+
+type SavedFilters = {
+  query: string
+  filtre: Filtre
+  lieu: Lieu
+  retardOnly: boolean
+  boite: number | 'none' | null
+  tri: Tri
+  vue: Vue
+}
+
+const FILTERS_STORAGE_KEY = 'geoman:filters:v1'
+const VALID_FILTRES: readonly Filtre[] = ['tous', 'actif', 'instance', 'archive']
+const VALID_LIEUX: readonly Lieu[] = ['tous', 'in', 'out']
+const VALID_TRIS: readonly Tri[] = ['numero', 'boite', 'nom', 'adresse', 'recent']
+const VALID_VUES: readonly Vue[] = ['liste', 'boites']
+
+const DEFAULT_FILTERS: SavedFilters = {
+  query: '',
+  filtre: 'tous',
+  lieu: 'tous',
+  retardOnly: false,
+  boite: null,
+  tri: 'numero',
+  vue: 'liste',
+}
+
+function loadSavedFilters(): SavedFilters {
+  try {
+    const raw = sessionStorage.getItem(FILTERS_STORAGE_KEY)
+    if (!raw) return DEFAULT_FILTERS
+    const parsed = JSON.parse(raw) as Partial<SavedFilters>
+    const boite =
+      parsed.boite === 'none'
+        ? 'none'
+        : typeof parsed.boite === 'number' && Number.isInteger(parsed.boite) && parsed.boite > 0
+          ? parsed.boite
+          : null
+    return {
+      query: typeof parsed.query === 'string' ? parsed.query : '',
+      filtre: VALID_FILTRES.includes(parsed.filtre as Filtre) ? (parsed.filtre as Filtre) : 'tous',
+      lieu: VALID_LIEUX.includes(parsed.lieu as Lieu) ? (parsed.lieu as Lieu) : 'tous',
+      retardOnly: parsed.retardOnly === true,
+      boite,
+      tri: VALID_TRIS.includes(parsed.tri as Tri) ? (parsed.tri as Tri) : 'numero',
+      vue: VALID_VUES.includes(parsed.vue as Vue) ? (parsed.vue as Vue) : 'liste',
+    }
+  } catch {
+    return DEFAULT_FILTERS
+  }
+}
+
+// Jeton propre à cet onglet pour savoir si la fiche/fenêtre a été ouverte depuis Geoman
+// (afin que fermer via X/Échap dépile l'historique sans jamais quitter l'application).
+const SESSION_OVERLAY_TOKEN = Math.random().toString(36).slice(2)
+
 const PAGE = 60
 // Un dossier sorti depuis plus de 30 jours est signalé en retard
 export const OVERDUE_DAYS = 30
@@ -43,36 +106,114 @@ export default function ClientsPage() {
   const clientsQ = useClients(role)
   const dossiersQ = useDossiers(role)
   const mouvQ = useMouvementsIndex(isAdmin)
-  const [query, setQuery] = useState('')
+
+  const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const locState = location.state as OverlayLocationState
+
+  const [initialFilters] = useState<SavedFilters>(loadSavedFilters)
+  const [query, setQuery] = useState(initialFilters.query)
   const q = useDeferredValue(query)
-  const [filtre, setFiltre] = useState<Filtre>('tous')
-  const [lieu, setLieu] = useState<Lieu>('tous')
-  const [retardOnly, setRetardOnly] = useState(false)
-  const [boite, setBoite] = useState<number | 'none' | null>(null)
-  const [tri, setTri] = useState<Tri>('numero')
-  const [vue, setVue] = useState<Vue>('liste')
+  const [filtre, setFiltre] = useState<Filtre>(initialFilters.filtre)
+  const [lieu, setLieu] = useState<Lieu>(initialFilters.lieu)
+  const [retardOnly, setRetardOnly] = useState(initialFilters.retardOnly)
+  const [boite, setBoite] = useState<number | 'none' | null>(initialFilters.boite)
+  const [tri, setTri] = useState<Tri>(initialFilters.tri)
+  const [vue, setVue] = useState<Vue>(initialFilters.vue)
   const [exporting, setExporting] = useState(false)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
   const [limit, setLimit] = useState(PAGE)
   const [picked, setPicked] = useState<Set<string>>(new Set())
-  const [bulk, setBulk] = useState<'sortie' | 'retour' | null>(null)
   const [printing, setPrinting] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const closingKeyRef = useRef<string | null>(null)
+  useEffect(() => {
+    closingKeyRef.current = null
+  }, [location.key])
+
+  const selectedId = searchParams.get('client')
+  const hasSessionOverlay = locState?.geomanOverlay === SESSION_OVERLAY_TOKEN
+  const activeModal = hasSessionOverlay ? locState?.modal ?? null : null
+  const creating = isAdmin && activeModal === 'create'
+  const bulk: 'sortie' | 'retour' | null =
+    isAdmin && activeModal === 'bulk-sortie'
+      ? 'sortie'
+      : isAdmin && activeModal === 'bulk-retour'
+        ? 'retour'
+        : null
+
+  const openClient = (id: string) => {
+    const next = new URLSearchParams(searchParams)
+    next.set('client', id)
+    navigate(
+      { pathname: location.pathname, search: `?${next.toString()}` },
+      {
+        replace: Boolean(selectedId || activeModal),
+        state: { geomanOverlay: SESSION_OVERLAY_TOKEN },
+      },
+    )
+  }
+
+  const openModal = (modal: OverlayModal) => {
+    navigate(
+      { pathname: location.pathname, search: location.search },
+      {
+        replace: Boolean(selectedId || activeModal),
+        state: { geomanOverlay: SESSION_OVERLAY_TOKEN, modal },
+      },
+    )
+  }
+
+  const closeOverlay = () => {
+    if (closingKeyRef.current === location.key) return
+    if (hasSessionOverlay) {
+      closingKeyRef.current = location.key
+      navigate(-1)
+    } else if (selectedId) {
+      closingKeyRef.current = location.key
+      const next = new URLSearchParams(searchParams)
+      next.delete('client')
+      setSearchParams(next, { replace: true })
+    }
+  }
+
+  // Persiste les filtres dans la session de l'onglet (utile après un retour d'appel ou de Google Maps)
+  useEffect(() => {
+    try {
+      const payload: SavedFilters = { query, filtre, lieu, retardOnly, boite, tri, vue }
+      sessionStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(payload))
+    } catch {
+      // Stockage indisponible (navigation privée stricte)
+    }
+  }, [query, filtre, lieu, retardOnly, boite, tri, vue])
+
+  // Focus automatique uniquement sur ordinateur (évite d'ouvrir le clavier sur téléphone/tablette)
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches && !selectedId && !activeModal) {
+      searchRef.current?.focus()
+    }
+  }, [])
 
   useEffect(() => {
     if (!isAdmin) {
       setPicked(new Set())
-      setCreating(false)
-      setBulk(null)
       setPrinting(false)
       setRetardOnly(false)
     }
   }, [isAdmin])
 
   const signOut = async () => {
+    try {
+      sessionStorage.removeItem(FILTERS_STORAGE_KEY)
+    } catch {
+      // Ignoré
+    }
     qc.clear()
-    await supabase.auth.signOut()
+    const { error } = await supabase.auth.signOut()
+    if (error) {
+      toast.error(formatError(error, 'Déconnexion impossible pour le moment.'))
+    }
   }
 
   const runExport = async () => {
@@ -82,7 +223,7 @@ export default function ClientsPage() {
       const n = await exportDatabase()
       toast.success(`Export terminé : ${n.clients} clients, ${n.dossiers} dossiers, ${n.mouvements} mouvements`)
     } catch (err) {
-      toast.error(`Export impossible. ${(err as Error).message}`)
+      toast.error(formatError(err, 'Export impossible. Vérifiez votre connexion puis réessayez.'))
     } finally {
       setExporting(false)
     }
@@ -150,23 +291,69 @@ export default function ClientsPage() {
 
   useEffect(() => setLimit(PAGE), [q, filtre, lieu, retardOnly, boite, tri])
 
-  const overlayOpen = !!selectedId || creating || !!bulk
-  // Raccourcis : « / » rechercher, « N » nouveau client (admin), « V » liste / boîtes, Échap vide la sélection
+  const selected = rows.find(r => r.id === selectedId) ?? null
+  const loading = roleLoading || clientsQ.isLoading || dossiersQ.isLoading
+  const error = clientsQ.error || dossiersQ.error
+  const pickedRows = rows.filter(r => picked.has(r.id))
+  const showBulk = Boolean(isAdmin && bulk && pickedRows.length > 0)
+
+  // Nettoie un identifiant ?client= obsolète (ex. client supprimé ou lien invalide)
+  useEffect(() => {
+    if (!loading && !clientsQ.isFetching && !error && selectedId && !selected) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('client')
+      setSearchParams(next, { replace: true })
+    }
+  }, [loading, clientsQ.isFetching, error, selectedId, selected, searchParams, setSearchParams])
+
+  const overlayOpen = Boolean(selected || creating || showBulk)
+
+  // Raccourcis : « / » rechercher, ↑/↓ naviguer dans la liste, « N » nouveau client (admin), « V » liste / boîtes, Échap vide la sélection
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
       const typing = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement
       if (overlayOpen || e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === 'Escape' && typing && t === searchRef.current) { setQuery(''); t.blur(); return }
+      if (vue === 'liste' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        const rowsEls = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('button.row') ?? [])]
+        if (!rowsEls.length) return
+        if (e.key === 'ArrowDown' && t === searchRef.current) {
+          e.preventDefault()
+          rowsEls[0].focus()
+          rowsEls[0].scrollIntoView({ block: 'nearest' })
+          return
+        }
+        if (typing) return
+        const idx = rowsEls.indexOf(document.activeElement as HTMLButtonElement)
+        if (e.key === 'ArrowDown') {
+          const next = idx === -1 ? rowsEls[0] : rowsEls[Math.min(idx + 1, rowsEls.length - 1)]
+          e.preventDefault()
+          next.focus()
+          next.scrollIntoView({ block: 'nearest' })
+          return
+        }
+        if (e.key === 'ArrowUp') {
+          if (idx > 0) {
+            e.preventDefault()
+            rowsEls[idx - 1].focus()
+            rowsEls[idx - 1].scrollIntoView({ block: 'nearest' })
+          } else if (idx === 0) {
+            e.preventDefault()
+            searchRef.current?.focus()
+          }
+          return
+        }
+      }
       if (typing) return
       if (e.key === '/') { e.preventDefault(); setVue('liste'); requestAnimationFrame(() => searchRef.current?.focus()) }
-      else if ((e.key === 'n' || e.key === 'N') && isAdmin) { e.preventDefault(); setCreating(true) }
+      else if ((e.key === 'n' || e.key === 'N') && isAdmin) { e.preventDefault(); openModal('create') }
       else if (e.key === 'v' || e.key === 'V') setVue(v => (v === 'liste' ? 'boites' : 'liste'))
       else if (e.key === 'Escape') setPicked(new Set())
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [overlayOpen, isAdmin])
+  }, [overlayOpen, isAdmin, vue, location.pathname, location.search, selectedId, activeModal])
 
   const togglePick = (id: string) => setPicked(p => {
     const next = new Set(p)
@@ -180,11 +367,7 @@ export default function ClientsPage() {
     visible.forEach(r => (allPicked ? next.delete(r.id) : next.add(r.id)))
     return next
   })
-  const pickedRows = rows.filter(r => picked.has(r.id))
 
-  const selected = rows.find(r => r.id === selectedId) ?? null
-  const loading = roleLoading || clientsQ.isLoading || dossiersQ.isLoading
-  const error = clientsQ.error || dossiersQ.error
   const hasFilters = filtre !== 'tous' || lieu !== 'tous' || retardOnly || boite !== null
   const resetFilters = () => { setFiltre('tous'); setLieu('tous'); setRetardOnly(false); setBoite(null); setQuery('') }
 
@@ -223,7 +406,7 @@ export default function ClientsPage() {
               <button className="btn-secondary" onClick={runExport} disabled={exporting || loading}>
                 <Download size={16} aria-hidden /> {exporting ? 'Export en cours…' : 'Exporter en CSV'}
               </button>
-              <button className="btn-primary fab" onClick={() => setCreating(true)} title="Raccourci : N">
+              <button className="btn-primary fab" onClick={() => openModal('create')} title="Raccourci : N">
                 <Plus size={17} aria-hidden /> Nouveau client
               </button>
             </div>
@@ -246,7 +429,6 @@ export default function ClientsPage() {
           <input
             ref={searchRef}
             type="search"
-            autoFocus
             value={query}
             onChange={e => { setQuery(e.target.value); if (vue === 'boites') setVue('liste') }}
             placeholder="Nom, code, n° de classement, adresse, téléphone, n° de dossier…"
@@ -298,9 +480,9 @@ export default function ClientsPage() {
         )}
 
         {error ? (
-          <div className="empty">
+          <div className="empty" role="alert">
             <strong>Impossible de charger les données</strong>
-            <span className="muted">Vérifiez votre connexion, puis réessayez. ({(error as Error).message})</span>
+            <span className="muted">{formatError(error, 'Vérifiez votre connexion, puis réessayez.')}</span>
             <button className="btn-secondary" onClick={() => { clientsQ.refetch(); dossiersQ.refetch() }}>Réessayer</button>
           </div>
         ) : loading ? (
@@ -314,7 +496,7 @@ export default function ClientsPage() {
             <div className="empty-actions">
               {hasFilters && <button className="btn-secondary" onClick={resetFilters}>Effacer les filtres</button>}
               {isAdmin && (
-                <button className="btn-secondary" onClick={() => setCreating(true)}><Plus size={15} aria-hidden /> Créer {query ? `« ${query} »` : 'un client'}</button>
+                <button className="btn-secondary" onClick={() => openModal('create')}><Plus size={15} aria-hidden /> Créer {query ? `« ${query} »` : 'un client'}</button>
               )}
             </div>
           </div>
@@ -337,7 +519,7 @@ export default function ClientsPage() {
                 <option value="recent">Plus récents</option>
               </select>
             </div>
-            <ul className="list">
+            <ul className="list" ref={listRef}>
               {visible.map(r => (
                 <li key={r.id} className={`row-wrap ${selectedId === r.id ? 'active' : ''} ${picked.has(r.id) ? 'picked' : ''}`}>
                   {isAdmin && (
@@ -345,7 +527,7 @@ export default function ClientsPage() {
                       <input type="checkbox" checked={picked.has(r.id)} onChange={() => togglePick(r.id)} aria-label={`Sélectionner ${r.nom}`} />
                     </label>
                   )}
-                  <button className="row" onClick={() => setSelectedId(r.id)}>
+                  <button className="row" onClick={() => openClient(r.id)}>
                     <span className="file-no">
                       <span className="num">{r.numero ?? '—'}</span>
                       <span className="file-box">{r.boite ? `B${r.boite}` : 'Non rangé'}</span>
@@ -377,6 +559,7 @@ export default function ClientsPage() {
             )}
             <p className="shortcuts" aria-hidden>
               <kbd>/</kbd> rechercher
+              <kbd>↑</kbd><kbd>↓</kbd> naviguer
               {isAdmin && <><kbd>N</kbd> nouveau client</>}
               <kbd>V</kbd> liste ou boîtes <kbd>Échap</kbd> fermer
             </p>
@@ -388,27 +571,27 @@ export default function ClientsPage() {
         <div className="bulkbar" role="region" aria-label="Actions groupées">
           <span className="bulk-count"><Check size={15} aria-hidden /> {picked.size} sélectionné{picked.size > 1 ? 's' : ''}</span>
           <div className="bulk-actions">
-            <button className="btn-bulk" onClick={() => setBulk('sortie')}><ArrowUpFromLine size={15} aria-hidden /> Sortir</button>
-            <button className="btn-bulk" onClick={() => setBulk('retour')}><ArrowDownToLine size={15} aria-hidden /> Remettre en archive</button>
+            <button className="btn-bulk" onClick={() => openModal('bulk-sortie')}><ArrowUpFromLine size={15} aria-hidden /> Sortir</button>
+            <button className="btn-bulk" onClick={() => openModal('bulk-retour')}><ArrowDownToLine size={15} aria-hidden /> Remettre en archive</button>
             <button className="btn-bulk" onClick={() => setPrinting(true)}><Printer size={15} aria-hidden /> Imprimer les étiquettes</button>
             <button className="btn-bulk icon" onClick={() => setPicked(new Set())} aria-label="Vider la sélection"><X size={16} aria-hidden /></button>
           </div>
         </div>
       )}
 
-      {selected && <ClientDetail client={selected} motifs={mouvQ.data?.motifs ?? []} isAdmin={isAdmin} onClose={() => setSelectedId(null)} />}
-      {isAdmin && creating && (
+      {selected && <ClientDetail client={selected} motifs={mouvQ.data?.motifs ?? []} isAdmin={isAdmin} onClose={closeOverlay} />}
+      {creating && (
         <ClientForm
           initialName={query}
           existing={rows}
-          onClose={() => setCreating(false)}
-          onCreated={id => { setCreating(false); setQuery(''); setSelectedId(id) }}
-          onOpenExisting={id => { setCreating(false); setSelectedId(id) }}
+          onClose={closeOverlay}
+          onCreated={id => { setQuery(''); openClient(id) }}
+          onOpenExisting={id => openClient(id)}
         />
       )}
-      {isAdmin && bulk && (
+      {showBulk && bulk && (
         <BulkMoveDialog type={bulk} clients={pickedRows} motifs={mouvQ.data?.motifs ?? []}
-          onClose={() => setBulk(null)} onDone={() => { setBulk(null); setPicked(new Set()) }} />
+          onClose={closeOverlay} onDone={() => { setPicked(new Set()); closeOverlay() }} />
       )}
       {isAdmin && printing && <PrintLabels clients={pickedRows} onDone={() => setPrinting(false)} />}
     </div>

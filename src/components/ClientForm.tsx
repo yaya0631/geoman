@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import toast from 'react-hot-toast'
 import { X } from 'lucide-react'
 import { norm } from '@/lib/search'
+import { formatError } from '@/lib/errors'
 import { useClientMutations } from '@/hooks/useData'
 import { useDialog } from '@/hooks/useDialog'
 import type { ClientRow } from '@/pages/ClientsPage'
@@ -64,7 +65,7 @@ export default function ClientForm({ initialName = '', existing, onClose, onCrea
       toast.success('Client ajouté')
       onCreated(c.id)
     } catch (err) {
-      toast.error(`Enregistrement impossible. ${(err as Error).message}`)
+      toast.error(formatError(err, "Impossible d'ajouter ce client."))
     }
   }
 

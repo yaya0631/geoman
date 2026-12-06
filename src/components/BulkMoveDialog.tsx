@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import toast from 'react-hot-toast'
 import { X } from 'lucide-react'
+import { formatError } from '@/lib/errors'
 import { useClientMutations } from '@/hooks/useData'
 import { useDialog } from '@/hooks/useDialog'
 import type { ClientRow } from '@/pages/ClientsPage'
@@ -27,7 +28,7 @@ export default function BulkMoveDialog({ type, clients, motifs, onClose, onDone 
         toast.success(sortie ? `${n} dossier${n > 1 ? 's' : ''} sorti${n > 1 ? 's' : ''} de l'archive` : `${n} dossier${n > 1 ? 's' : ''} remis en archive`)
         onDone()
       },
-      onError: err => toast.error(`Enregistrement impossible. ${(err as Error).message}`),
+      onError: err => toast.error(formatError(err, "Impossible d'enregistrer ce mouvement.")),
     })
   }
 
@@ -35,7 +36,7 @@ export default function BulkMoveDialog({ type, clients, motifs, onClose, onDone 
     <div className="overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <form ref={ref} className="modal" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="bulk-title">
         <div className="modal-head">
-          <h2 id="bulk-title">{sortie ? 'Sortir de l\'archive' : 'Remettre en archive'}</h2>
+          <h2 id="bulk-title">{sortie ? "Sortir de l'archive" : 'Remettre en archive'}</h2>
           <button type="button" className="btn-ghost icon" onClick={onClose} aria-label="Fermer"><X size={18} aria-hidden /></button>
         </div>
         {n > 0 ? (
@@ -46,7 +47,7 @@ export default function BulkMoveDialog({ type, clients, motifs, onClose, onDone 
             {n > 8 && <li className="muted">et {n - 8} autre{n - 8 > 1 ? 's' : ''}…</li>}
           </ul>
         ) : (
-          <p className="muted">{sortie ? 'Tous les dossiers sélectionnés sont déjà sortis.' : 'Tous les dossiers sélectionnés sont déjà dans l\'archive.'}</p>
+          <p className="muted">{sortie ? 'Tous les dossiers sélectionnés sont déjà sortis.' : "Tous les dossiers sélectionnés sont déjà dans l'archive."}</p>
         )}
         {skipped > 0 && n > 0 && (
           <p className="muted small-text">{skipped} dossier{skipped > 1 ? 's' : ''} ignoré{skipped > 1 ? 's' : ''} : déjà {sortie ? 'sorti' : 'en archive'}{skipped > 1 ? 's' : ''}.</p>
