@@ -1,22 +1,28 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import toast from 'react-hot-toast'
 import { X } from 'lucide-react'
-import { norm } from '@/lib/search'
 import { formatError } from '@/lib/errors'
-import { useClientMutations } from '@/hooks/useData'
+import { useClientFormCheck, useClientMutations, useNextClientSuggestion } from '@/hooks/useData'
 import { useDialog } from '@/hooks/useDialog'
-import type { ClientRow } from '@/pages/ClientsPage'
 
 type Props = {
   initialName?: string
-  existing: ClientRow[]
   onClose: () => void
   onCreated: (id: string) => void
   onOpenExisting: (id: string) => void
 }
 
-export default function ClientForm({ initialName = '', existing, onClose, onCreated, onOpenExisting }: Props) {
+const MAX_INT32 = 2_147_483_647
+
+function parseIntInRange(raw: string, min: number): number | null {
+  const trimmed = raw.trim()
+  if (!trimmed || !/^\d+$/.test(trimmed)) return null
+  const n = Number(trimmed)
+  return Number.isSafeInteger(n) && n >= min && n <= MAX_INT32 ? n : null
+}
+
+export default function ClientForm({ initialName = '', onClose, onCreated, onOpenExisting }: Props) {
   const { create } = useClientMutations()
   const ref = useDialog<HTMLFormElement>(onClose)
   const [nom, setNom] = useState(initialName)
@@ -24,33 +30,48 @@ export default function ClientForm({ initialName = '', existing, onClose, onCrea
   const [adresse, setAdresse] = useState('')
   const [coordonnees, setCoordonnees] = useState('')
   const [observation, setObservation] = useState('')
-  // Suggestion : n° suivant le plus grand déjà attribué
-  const [numero, setNumero] = useState(() => String(Math.max(0, ...existing.map(c => c.numero ?? 0)) + 1))
+  const [numero, setNumero] = useState('')
   const [boite, setBoite] = useState('')
   const [code, setCode] = useState('')
+  const numeroEditedRef = useRef(false)
 
-  // Boîte du client classé juste avant ce numéro, proposée par défaut
-  const boiteSuggeree = useMemo(() => {
-    const n = Number(numero)
-    if (!n) return null
-    const before = existing.filter(c => c.numero != null && c.numero < n && c.boite)
-      .sort((a, b) => b.numero! - a.numero!)[0]
-    return before?.boite ?? null
-  }, [numero, existing])
-  const numeroPris = existing.find(c => numero && c.numero === Number(numero))
-  const codePris = existing.find(c => code.trim() && norm(c.code) === norm(code))
+  // Suggestion côté serveur : prochain numéro libre + boîte précédente sur toute la base
+  const nextQ = useNextClientSuggestion(true)
+  useEffect(() => {
+    if (!numeroEditedRef.current && nextQ.data?.next_numero && numero === '') {
+      setNumero(String(nextQ.data.next_numero))
+    }
+  }, [nextQ.data, numero])
 
-  // Clients au nom proche (tous les mots saisis présents) pour éviter les doublons
-  const similar = useMemo(() => {
-    const terms = norm(nom).split(' ').filter(t => t.length > 2)
-    if (!terms.length) return []
-    return existing.filter(c => terms.every(t => norm(c.nom).includes(t))).slice(0, 3)
-  }, [nom, existing])
+  const parsedNumero = parseIntInRange(numero, 1)
+  const [debounced, setDebounced] = useState(() => ({
+    nom: initialName,
+    numero: null as number | null,
+    code: '',
+  }))
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebounced({ nom, numero: parsedNumero, code })
+    }, 180)
+    return () => clearTimeout(t)
+  }, [nom, parsedNumero, code])
+
+  const shouldCheck = Boolean(debounced.nom.trim() || debounced.numero !== null || debounced.code.trim())
+  const checkQ = useClientFormCheck(debounced, shouldCheck)
+
+  const boiteSuggeree =
+    checkQ.data?.boite_suggeree ??
+    (parsedNumero !== null && parsedNumero === nextQ.data?.next_numero ? nextQ.data?.suggested_boite ?? null : null)
+  const checkFresh = !checkQ.isPlaceholderData
+  const numeroPris = checkFresh && parsedNumero !== null && debounced.numero === parsedNumero ? checkQ.data?.numero_pris ?? null : null
+  const codePris = checkFresh && code.trim() && debounced.code === code ? checkQ.data?.code_pris ?? null : null
+  const similar = nom.trim() ? checkQ.data?.similar ?? [] : []
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!nom.trim() || numeroPris || codePris) return
-    const b = boite.trim() ? Number(boite) : boiteSuggeree
+    const parsedBoite = boite.trim() ? parseIntInRange(boite, 0) : boiteSuggeree
     try {
       const c = await create.mutateAsync({
         nom: nom.trim(),
@@ -59,8 +80,8 @@ export default function ClientForm({ initialName = '', existing, onClose, onCrea
         coordonnees: coordonnees.trim() || null,
         observation: observation.trim() || null,
         code: code.trim() || null,
-        numero: numero ? Number(numero) : null,
-        boite: b || null,
+        numero: parsedNumero,
+        boite: parsedBoite || null,
       })
       toast.success('Client ajouté')
       onCreated(c.id)
@@ -96,7 +117,9 @@ export default function ClientForm({ initialName = '', existing, onClose, onCrea
         <div className="field-row">
           <label className="field">
             <span>N° de classement</span>
-            <input type="number" inputMode="numeric" min={1} value={numero} onChange={e => setNumero(e.target.value)}
+            <input type="number" inputMode="numeric" min={1} value={numero}
+              onChange={e => { numeroEditedRef.current = true; setNumero(e.target.value) }}
+              placeholder={nextQ.isLoading ? '…' : undefined}
               aria-invalid={!!numeroPris} aria-describedby={numeroPris ? 'form-error' : undefined} className="mono" />
           </label>
           <label className="field">

@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState, type HTMLAttributes } from 'react'
+import { useEffect, useState, type HTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import toast from 'react-hot-toast'
 import { AlertTriangle, Archive, ArrowDownToLine, ArrowUpFromLine, ChevronDown, MapPin, Phone, Plus, Trash2, X } from 'lucide-react'
 import { initials, fmtDate } from '@/lib/search'
 import { formatError } from '@/lib/errors'
-import { statutOf, STATUT_LABEL, type Statut } from '@/lib/supabase'
-import { useClientMutations, useDossierMutations, useDossiers, useMouvements, type ClientInput } from '@/hooks/useData'
+import { statutOf, STATUT_LABEL, type ClientListItem, type Dossier, type Statut } from '@/lib/supabase'
+import { useClientMutations, useDossierMutations, useMouvements, type ClientInput } from '@/hooks/useData'
 import { useDialog } from '@/hooks/useDialog'
-import { OVERDUE_DAYS, type ClientRow } from '@/pages/ClientsPage'
+import { OVERDUE_DAYS } from '@/pages/ClientsPage'
 
 const MAPS_HOSTS = new Set(["maps.app.goo.gl", "goo.gl", "maps.google.com", "www.google.com", "google.com"])
 function mapsUrl(adresse: string): string {
@@ -31,7 +31,11 @@ function mapsUrl(adresse: string): string {
 
 const fmtDateTime = (d: string) =>
   new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-const toInt = (v: string | null) => (v && /^\d+$/.test(v) ? Number(v) : null)
+const toInt = (v: string | null) => {
+  if (!v || !/^\d+$/.test(v)) return null
+  const n = Number(v)
+  return Number.isSafeInteger(n) && n <= 2_147_483_647 ? n : null
+}
 
 const ETAT: Record<Statut, { etat: string; archived: boolean }> = {
   actif: { etat: 'actif', archived: false },
@@ -75,24 +79,26 @@ function ReadOnlyField({ label, value, mono }: { label: string; value: string | 
 
 export default function ClientDetail({
   client,
+  dossiers,
+  dossiersLoading = false,
+  dossiersError = null,
+  onRetryDossiers,
   motifs,
+  objets,
   isAdmin,
   onClose,
 }: {
-  client: ClientRow
+  client: ClientListItem
+  dossiers: Dossier[]
+  dossiersLoading?: boolean
+  dossiersError?: unknown
+  onRetryDossiers?: () => void
   motifs: string[]
+  objets: string[]
   isAdmin: boolean
   onClose: () => void
 }) {
   const ref = useDialog<HTMLElement>(onClose)
-  const dossiersQ = useDossiers(isAdmin ? 'admin' : null)
-  // Objets de dossier déjà saisis, proposés pendant la frappe (admin uniquement)
-  const objets = useMemo(() => {
-    if (!isAdmin) return []
-    const seen = new Map<string, number>()
-    for (const d of dossiersQ.data ?? []) if (d.observations && d.observations.length < 60) seen.set(d.observations, (seen.get(d.observations) ?? 0) + 1)
-    return [...seen.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k]) => k)
-  }, [dossiersQ.data, isAdmin])
   const { update, remove, move } = useClientMutations()
   const dossierM = useDossierMutations()
   const mouvementsQ = useMouvements(client.id, isAdmin)
@@ -129,7 +135,12 @@ export default function ClientDetail({
     const id = numero.trim() || `D-${new Date().getFullYear()}-${Date.now().toString(36).slice(-5).toUpperCase()}`
     try {
       await dossierM.create.mutateAsync({
-        id, nom: client.nom, endroit: client.adresse, observations: objet.trim() || null, ...ETAT[statut],
+        id,
+        client_id: client.id,
+        nom: client.nom,
+        endroit: client.adresse,
+        observations: objet.trim() || null,
+        ...ETAT[statut],
       })
       toast.success('Dossier ajouté')
       setAdding(false); setNumero(''); setObjet(''); setStatut('actif')
@@ -152,7 +163,7 @@ export default function ClientDetail({
     })
   }
 
-  const showLate = isAdmin && client.enRetard
+  const showLate = isAdmin && client.en_retard
 
   return createPortal(
     <div className="overlay drawer-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
@@ -185,12 +196,12 @@ export default function ClientDetail({
               {client.en_archive ? <Archive size={18} /> : showLate ? <AlertTriangle size={18} /> : <ArrowUpFromLine size={18} />}
             </span>
             <div className="location-text">
-              <strong>{client.en_archive ? "Dans l'archive" : showLate ? `Sorti depuis ${client.joursSorti} jours` : "Sorti de l'archive"}</strong>
+              <strong>{client.en_archive ? "Dans l'archive" : showLate ? `Sorti depuis ${client.jours_sorti} jours` : "Sorti de l'archive"}</strong>
               <span>
                 {client.en_archive
                   ? <>{client.boite ? `Boîte ${client.boite}` : 'Non rangé'}{client.numero != null && <> · N° <span className="mono">{client.numero}</span></>}</>
                   : isAdmin
-                    ? (lastOut ? <>{client.enRetard ? `Plus de ${OVERDUE_DAYS} jours. ` : ''}Sorti le {fmtDateTime(lastOut.created_at)}{lastOut.motif && ` — ${lastOut.motif}`}</> : 'Date de sortie inconnue')
+                    ? (lastOut ? <>{client.en_retard ? `Plus de ${OVERDUE_DAYS} jours. ` : ''}Sorti le {fmtDateTime(lastOut.created_at)}{lastOut.motif && ` — ${lastOut.motif}`}</> : 'Date de sortie inconnue')
                     : <>{client.boite ? `Boîte ${client.boite}` : 'Non rangé'}{client.numero != null && <> · N° <span className="mono">{client.numero}</span></>}</>}
               </span>
             </div>
@@ -269,7 +280,7 @@ export default function ClientDetail({
 
         <section className="drawer-section">
           <div className="section-head">
-            <h3>Dossiers <span className="muted">{client.dossiers.length}</span></h3>
+            <h3>Dossiers <span className="muted">{dossiersLoading ? client.dossiers_count : dossiers.length}</span></h3>
             {isAdmin && !adding && <button className="btn-ghost small" onClick={() => setAdding(true)}><Plus size={15} aria-hidden /> Ajouter un dossier</button>}
           </div>
 
@@ -293,13 +304,20 @@ export default function ClientDetail({
             </form>
           )}
 
-          {client.dossiers.length === 0 && !adding ? (
+          {dossiersLoading ? (
+            <p className="muted small-text">Chargement des dossiers…</p>
+          ) : dossiersError ? (
+            <div className="field">
+              <p className="muted small-text">{formatError(dossiersError, "Impossible de charger les dossiers.")}</p>
+              {onRetryDossiers && <button type="button" className="btn-secondary small" onClick={onRetryDossiers}>Réessayer</button>}
+            </div>
+          ) : dossiers.length === 0 && !adding ? (
             <p className="muted small-text">
               {isAdmin ? "Aucun dossier pour l'instant. Ajoutez-en un pour suivre son avancement." : 'Aucun dossier enregistré.'}
             </p>
           ) : (
             <ul className="dossiers">
-              {client.dossiers.map(d => {
+              {dossiers.map(d => {
                 const s = statutOf(d)
                 return (
                   <li key={d.id} className="dossier">

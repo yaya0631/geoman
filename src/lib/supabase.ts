@@ -33,6 +33,7 @@ export const CLIENT_COLS = 'id, nom, telephone, adresse, coordonnees, observatio
 
 export type Dossier = {
   id: string
+  client_id?: string | null
   nom: string
   endroit: string | null
   etat: string
@@ -42,6 +43,66 @@ export type Dossier = {
 }
 
 export type Statut = 'actif' | 'instance' | 'archive'
+
+export type ClientListItem = Client & {
+  statut: Statut | null
+  dossiers_count: number
+  sorti_le: string | null
+  jours_sorti: number | null
+  en_retard: boolean
+}
+
+export type ClientDetailData = ClientListItem & {
+  dossiers: Dossier[]
+}
+
+export type ClientsSearchPage = {
+  total: number
+  items: ClientListItem[]
+}
+
+export type ClientsStats = {
+  total_clients: number
+  total_dossiers: number
+  count_actif: number
+  count_instance: number
+  count_archive: number
+  count_sortis: number
+  count_en_retard: number
+}
+
+export type BoxSummary = {
+  boite: number | null
+  count: number
+  out_count: number
+  min_numero: number | null
+  max_numero: number | null
+}
+
+export type BoxesSummaryData = {
+  boxes: BoxSummary[]
+  free_numbers: {
+    total: number
+    label: string
+  }
+}
+
+export type AdminSuggestions = {
+  motifs: string[]
+  objets: string[]
+}
+
+export type NextClientSuggestion = {
+  next_numero: number
+  suggested_boite: number | null
+}
+
+export type ClientFormCheck = {
+  boite_suggeree: number | null
+  numero_pris: { id: string; nom: string } | null
+  code_pris: { id: string; nom: string } | null
+  similar: { id: string; nom: string; adresse: string | null }[]
+}
 
 export function statutOf(d: Pick<Dossier, 'etat' | 'archived'>): Statut {
   if (d.archived || d.etat === 'Termine') return 'archive'

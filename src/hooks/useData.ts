@@ -1,54 +1,155 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { supabase, CLIENT_COLS, type Client, type Dossier, type Mouvement } from '@/lib/supabase'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  supabase,
+  CLIENT_COLS,
+  type AdminSuggestions,
+  type BoxesSummaryData,
+  type Client,
+  type ClientDetailData,
+  type ClientFormCheck,
+  type ClientsSearchPage,
+  type ClientsStats,
+  type Dossier,
+  type Mouvement,
+  type NextClientSuggestion,
+} from '@/lib/supabase'
 import { toAppError } from '@/lib/errors'
 import type { UserRole } from '@/hooks/useRole'
 
-const CLIENTS = ['clients']
-const DOSSIERS = ['dossiers']
+const CLIENTS_SEARCH = ['clients-search']
+const CLIENTS_STATS = ['clients-stats']
+const CLIENT_DETAIL = ['client-detail']
+const BOXES_SUMMARY = ['boxes-summary']
+const ADMIN_SUGGESTIONS = ['admin-suggestions']
+const NEXT_CLIENT = ['next-client-suggestion']
+const CLIENT_FORM_CHECK = ['client-form-check']
 const MOUVEMENTS = ['mouvements']
 
-export function useClients(role: UserRole | null = 'admin') {
-  return useQuery({
-    queryKey: [...CLIENTS, role],
+export const PAGE_SIZE = 60
+
+export type ClientsSearchParams = {
+  query: string
+  filtre: 'tous' | 'actif' | 'instance' | 'archive'
+  lieu: 'tous' | 'in' | 'out'
+  retardOnly: boolean
+  boite: number | 'none' | null
+  tri: 'numero' | 'boite' | 'nom' | 'adresse' | 'recent'
+}
+
+export function useClientsStats(role: UserRole | null) {
+  return useQuery<ClientsStats>({
+    queryKey: [...CLIENTS_STATS, role],
     enabled: role !== null,
     queryFn: async () => {
-      if (role === 'reader') {
-        const { data, error } = await supabase
-          .rpc('get_clients_readonly')
-          .limit(5000)
-        if (error) throw toAppError(error, 'Impossible de charger les clients.')
-        return ((data ?? []) as Omit<Client, 'observation'>[]).map(c => ({ ...c, observation: null })) as Client[]
-      }
-      const { data, error } = await supabase
-        .from('clients')
-        .select(CLIENT_COLS)
-        .order('nom')
-        .limit(5000)
-      if (error) throw toAppError(error, 'Impossible de charger les clients.')
-      return data as Client[]
+      const { data, error } = await supabase.rpc('get_clients_stats')
+      if (error) throw toAppError(error, 'Impossible de charger les compteurs.')
+      return data as ClientsStats
     },
   })
 }
 
-export function useDossiers(role: UserRole | null = 'admin') {
-  return useQuery({
-    queryKey: [...DOSSIERS, role],
-    enabled: role !== null,
+export function useClientsSearch(role: UserRole | null, params: ClientsSearchParams, enabled = true) {
+  return useInfiniteQuery<ClientsSearchPage>({
+    queryKey: [...CLIENTS_SEARCH, role, params],
+    enabled: role !== null && enabled,
+    initialPageParam: 0,
+    placeholderData: keepPreviousData,
+    queryFn: async ({ pageParam }) => {
+      const boiteMode = params.boite === null ? 'all' : params.boite === 'none' ? 'none' : 'box'
+      const boiteValue = typeof params.boite === 'number' ? params.boite : null
+      const { data, error } = await supabase.rpc('search_clients', {
+        p_query: params.query,
+        p_filtre: params.filtre,
+        p_lieu: params.lieu,
+        p_retard_only: params.retardOnly,
+        p_boite_mode: boiteMode,
+        p_boite: boiteValue,
+        p_tri: params.tri,
+        p_limit: PAGE_SIZE,
+        p_offset: pageParam as number,
+      })
+      if (error) throw toAppError(error, 'Impossible de charger les clients.')
+      return (data ?? { total: 0, items: [] }) as ClientsSearchPage
+    },
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.items.length, 0)
+      return loaded < lastPage.total ? loaded : undefined
+    },
+  })
+}
+
+export function useClientDetail(clientId: string | null, role: UserRole | null) {
+  return useQuery<ClientDetailData | null>({
+    queryKey: [...CLIENT_DETAIL, role, clientId],
+    enabled: role !== null && !!clientId,
     queryFn: async () => {
-      if (role === 'reader') {
-        const { data, error } = await supabase
-          .rpc('get_dossiers_readonly')
-          .limit(10000)
-        if (error) throw toAppError(error, 'Impossible de charger les dossiers.')
-        return ((data ?? []) as Omit<Dossier, 'observations'>[]).map(d => ({ ...d, observations: null })) as Dossier[]
-      }
-      const { data, error } = await supabase
-        .from('dossiers')
-        .select('id, nom, endroit, etat, observations, archived, created_at')
-        .eq('in_trash', false)
-        .limit(10000)
-      if (error) throw toAppError(error, 'Impossible de charger les dossiers.')
-      return data as Dossier[]
+      const { data, error } = await supabase.rpc('get_client_detail', { p_client_id: clientId })
+      if (error) throw toAppError(error, 'Impossible de charger cette fiche client.')
+      return (data ?? null) as ClientDetailData | null
+    },
+  })
+}
+
+export function useBoxesSummary(role: UserRole | null, enabled = true) {
+  return useQuery<BoxesSummaryData>({
+    queryKey: [...BOXES_SUMMARY, role],
+    enabled: role !== null && enabled,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_boxes_summary')
+      if (error) throw toAppError(error, 'Impossible de charger la vue des boîtes.')
+      return (data ?? { boxes: [], free_numbers: { total: 0, label: '' } }) as BoxesSummaryData
+    },
+  })
+}
+
+export function useAdminSuggestions(enabled = false) {
+  return useQuery<AdminSuggestions>({
+    queryKey: ADMIN_SUGGESTIONS,
+    enabled,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_admin_suggestions')
+      if (error) throw toAppError(error, 'Impossible de charger les suggestions.')
+      return (data ?? { motifs: [], objets: [] }) as AdminSuggestions
+    },
+  })
+}
+
+export function useNextClientSuggestion(enabled = false) {
+  return useQuery<NextClientSuggestion>({
+    queryKey: NEXT_CLIENT,
+    enabled,
+    staleTime: 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_next_client_suggestion')
+      if (error) throw toAppError(error, 'Impossible de calculer le prochain numéro.')
+      return (data ?? { next_numero: 1, suggested_boite: null }) as NextClientSuggestion
+    },
+  })
+}
+
+export function useClientFormCheck(
+  params: { nom: string; numero: number | null; code: string },
+  enabled = false,
+) {
+  return useQuery<ClientFormCheck>({
+    queryKey: [...CLIENT_FORM_CHECK, params.nom, params.numero, params.code],
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 10_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('check_client_form', {
+        p_nom: params.nom,
+        p_numero: params.numero,
+        p_code: params.code,
+      })
+      if (error) throw toAppError(error, 'Impossible de vérifier les doublons.')
+      return (data ?? {
+        boite_suggeree: null,
+        numero_pris: null,
+        code_pris: null,
+        similar: [],
+      }) as ClientFormCheck
     },
   })
 }
@@ -70,34 +171,18 @@ export function useMouvements(clientId: string, enabled = true) {
   })
 }
 
-// Dernière sortie de chaque client + motifs déjà utilisés (réservé aux admins)
-export function useMouvementsIndex(enabled = true) {
-  return useQuery({
-    queryKey: [...MOUVEMENTS, 'index'],
-    enabled,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('client_mouvements')
-        .select('client_id, type, motif, created_at')
-        .order('created_at', { ascending: false })
-        .limit(20000)
-      if (error) throw toAppError(error, "Impossible de charger l'historique des mouvements.")
-      const lastSortie = new Map<string, string>()
-      const motifs = new Map<string, number>()
-      for (const m of data as Pick<Mouvement, 'client_id' | 'type' | 'motif' | 'created_at'>[]) {
-        if (m.type === 'sortie' && !lastSortie.has(m.client_id)) lastSortie.set(m.client_id, m.created_at)
-        if (m.motif) motifs.set(m.motif, (motifs.get(m.motif) ?? 0) + 1)
-      }
-      return { lastSortie, motifs: [...motifs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([k]) => k) }
-    },
-  })
-}
-
 export type ClientInput = Pick<Client, 'nom' | 'telephone' | 'adresse' | 'coordonnees' | 'observation' | 'code' | 'numero' | 'boite'>
 
 export function useClientMutations() {
   const qc = useQueryClient()
-  const refresh = () => qc.invalidateQueries({ queryKey: CLIENTS })
+  const invalidateClients = () => {
+    qc.invalidateQueries({ queryKey: CLIENTS_SEARCH })
+    qc.invalidateQueries({ queryKey: CLIENTS_STATS })
+    qc.invalidateQueries({ queryKey: CLIENT_DETAIL })
+    qc.invalidateQueries({ queryKey: BOXES_SUMMARY })
+    qc.invalidateQueries({ queryKey: NEXT_CLIENT })
+    qc.invalidateQueries({ queryKey: CLIENT_FORM_CHECK })
+  }
 
   const create = useMutation({
     mutationFn: async (input: ClientInput) => {
@@ -108,10 +193,17 @@ export function useClientMutations() {
       return data as Client
     },
     onSuccess: (created) => {
-      qc.setQueryData<Client[]>([...CLIENTS, 'admin'], prev =>
-        prev ? (prev.some(c => c.id === created.id) ? prev : [...prev, created]) : [created],
-      )
-      refresh()
+      const initialDetail: ClientDetailData = {
+        ...created,
+        statut: null,
+        dossiers_count: 0,
+        sorti_le: null,
+        jours_sorti: null,
+        en_retard: false,
+        dossiers: [],
+      }
+      qc.setQueryData([...CLIENT_DETAIL, 'admin', created.id], initialDetail)
+      invalidateClients()
     },
   })
 
@@ -119,13 +211,13 @@ export function useClientMutations() {
     mutationFn: async ({ id, oldNom, ...patch }: Partial<ClientInput> & { id: string; oldNom?: string }) => {
       const { error } = await supabase.from('clients').update(patch).eq('id', id)
       if (error) throw toAppError(error, "Impossible d'enregistrer les modifications.")
-      // Les dossiers sont rattachés par nom : on les renomme aussi
+      // Synchronise aussi dossiers.nom pour les dossiers liés par client_id (sans toucher d'éventuels homonymes)
       if (patch.nom && oldNom && patch.nom !== oldNom) {
-        const r = await supabase.from('dossiers').update({ nom: patch.nom }).eq('nom', oldNom)
+        const r = await supabase.from('dossiers').update({ nom: patch.nom }).eq('client_id', id)
         if (r.error) throw toAppError(r.error, "Le client a été renommé, mais ses dossiers n'ont pas pu être mis à jour.")
       }
     },
-    onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: DOSSIERS }) },
+    onSuccess: invalidateClients,
   })
 
   const remove = useMutation({
@@ -133,7 +225,7 @@ export function useClientMutations() {
       const { error } = await supabase.from('clients').delete().eq('id', id)
       if (error) throw toAppError(error, 'Impossible de supprimer ce client.')
     },
-    onSuccess: refresh,
+    onSuccess: invalidateClients,
   })
 
   // Sortie ou retour de un ou plusieurs dossiers physiques, avec trace dans l'historique
@@ -146,17 +238,28 @@ export function useClientMutations() {
       const { error } = await supabase.from('clients').update({ en_archive: type === 'retour' }).in('id', ids)
       if (error) throw toAppError(error, "Impossible de mettre à jour l'emplacement du dossier.")
     },
-    onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: MOUVEMENTS }) },
+    onSuccess: () => {
+      invalidateClients()
+      qc.invalidateQueries({ queryKey: MOUVEMENTS })
+      qc.invalidateQueries({ queryKey: ADMIN_SUGGESTIONS })
+    },
   })
 
   return { create, update, remove, move }
 }
 
-type DossierInput = Pick<Dossier, 'id' | 'nom' | 'endroit' | 'etat' | 'observations' | 'archived'>
+type DossierInput = Pick<Dossier, 'id' | 'nom' | 'endroit' | 'etat' | 'observations' | 'archived'> & {
+  client_id: string
+}
 
 export function useDossierMutations() {
   const qc = useQueryClient()
-  const refresh = () => qc.invalidateQueries({ queryKey: DOSSIERS })
+  const invalidateDossiers = () => {
+    qc.invalidateQueries({ queryKey: CLIENT_DETAIL })
+    qc.invalidateQueries({ queryKey: CLIENTS_SEARCH })
+    qc.invalidateQueries({ queryKey: CLIENTS_STATS })
+    qc.invalidateQueries({ queryKey: ADMIN_SUGGESTIONS })
+  }
 
   const create = useMutation({
     mutationFn: async (input: DossierInput) => {
@@ -166,7 +269,7 @@ export function useDossierMutations() {
       })
       if (error) throw toAppError(error, "Impossible d'ajouter ce dossier.")
     },
-    onSuccess: refresh,
+    onSuccess: invalidateDossiers,
   })
 
   const update = useMutation({
@@ -174,7 +277,7 @@ export function useDossierMutations() {
       const { error } = await supabase.from('dossiers').update(patch).eq('id', id)
       if (error) throw toAppError(error, 'Impossible de modifier le statut du dossier.')
     },
-    onSuccess: refresh,
+    onSuccess: invalidateDossiers,
   })
 
   return { create, update }

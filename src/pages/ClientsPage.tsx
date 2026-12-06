@@ -1,13 +1,19 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, Download, LayoutGrid, List, LogOut, Plus, Printer, Search, X } from 'lucide-react'
 import { exportDatabase } from '@/lib/csv'
 import { formatError } from '@/lib/errors'
-import { supabase, statutOf, STATUT_LABEL, type Client, type Dossier, type Statut } from '@/lib/supabase'
-import { norm, fmtDate } from '@/lib/search'
-import { useClients, useDossiers, useMouvementsIndex } from '@/hooks/useData'
+import { supabase, STATUT_LABEL, type ClientListItem, type Statut } from '@/lib/supabase'
+import { fmtDate } from '@/lib/search'
+import {
+  useAdminSuggestions,
+  useBoxesSummary,
+  useClientDetail,
+  useClientsSearch,
+  useClientsStats,
+} from '@/hooks/useData'
 import { useAuth } from '@/hooks/useAuth'
 import { useRole } from '@/hooks/useRole'
 import ClientDetail from '@/components/ClientDetail'
@@ -47,6 +53,7 @@ const VALID_FILTRES: readonly Filtre[] = ['tous', 'actif', 'instance', 'archive'
 const VALID_LIEUX: readonly Lieu[] = ['tous', 'in', 'out']
 const VALID_TRIS: readonly Tri[] = ['numero', 'boite', 'nom', 'adresse', 'recent']
 const VALID_VUES: readonly Vue[] = ['liste', 'boites']
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const DEFAULT_FILTERS: SavedFilters = {
   query: '',
@@ -87,25 +94,13 @@ function loadSavedFilters(): SavedFilters {
 // (afin que fermer via X/Échap dépile l'historique sans jamais quitter l'application).
 const SESSION_OVERLAY_TOKEN = Math.random().toString(36).slice(2)
 
-const PAGE = 60
 // Un dossier sorti depuis plus de 30 jours est signalé en retard
 export const OVERDUE_DAYS = 30
-const DAY = 86_400_000
-// Les clients sans numéro passent en fin de liste
-const byNum = (a: number | null, b: number | null) => (a ?? Infinity) - (b ?? Infinity)
-
-export type ClientRow = Client & {
-  dossiers: Dossier[]; statut: Statut | null; haystack: string
-  sortiLe: string | null; joursSorti: number | null; enRetard: boolean
-}
 
 export default function ClientsPage() {
   const qc = useQueryClient()
   const { session } = useAuth()
   const { role, isAdmin, rolesActive, isLoading: roleLoading } = useRole()
-  const clientsQ = useClients(role)
-  const dossiersQ = useDossiers(role)
-  const mouvQ = useMouvementsIndex(isAdmin)
 
   const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
@@ -114,7 +109,7 @@ export default function ClientsPage() {
 
   const [initialFilters] = useState<SavedFilters>(loadSavedFilters)
   const [query, setQuery] = useState(initialFilters.query)
-  const q = useDeferredValue(query)
+  const [debouncedQuery, setDebouncedQuery] = useState(initialFilters.query)
   const [filtre, setFiltre] = useState<Filtre>(initialFilters.filtre)
   const [lieu, setLieu] = useState<Lieu>(initialFilters.lieu)
   const [retardOnly, setRetardOnly] = useState(initialFilters.retardOnly)
@@ -122,8 +117,7 @@ export default function ClientsPage() {
   const [tri, setTri] = useState<Tri>(initialFilters.tri)
   const [vue, setVue] = useState<Vue>(initialFilters.vue)
   const [exporting, setExporting] = useState(false)
-  const [limit, setLimit] = useState(PAGE)
-  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [picked, setPicked] = useState<Map<string, ClientListItem>>(() => new Map())
   const [printing, setPrinting] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
@@ -132,7 +126,18 @@ export default function ClientsPage() {
     closingKeyRef.current = null
   }, [location.key])
 
-  const selectedId = searchParams.get('client')
+  // Léger délai pendant la frappe pour économiser le réseau mobile ; effacement instantané
+  useEffect(() => {
+    if (query === '') {
+      setDebouncedQuery('')
+      return
+    }
+    const t = setTimeout(() => setDebouncedQuery(query), 180)
+    return () => clearTimeout(t)
+  }, [query])
+
+  const rawSelectedId = searchParams.get('client')
+  const selectedId = rawSelectedId && UUID_RE.test(rawSelectedId) ? rawSelectedId : null
   const hasSessionOverlay = locState?.geomanOverlay === SESSION_OVERLAY_TOKEN
   const activeModal = hasSessionOverlay ? locState?.modal ?? null : null
   const creating = isAdmin && activeModal === 'create'
@@ -143,13 +148,31 @@ export default function ClientsPage() {
         ? 'retour'
         : null
 
+  const effectiveRetardOnly = isAdmin && retardOnly
+  const statsQ = useClientsStats(role)
+  const searchQ = useClientsSearch(
+    role,
+    {
+      query: debouncedQuery,
+      filtre,
+      lieu,
+      retardOnly: effectiveRetardOnly,
+      boite,
+      tri,
+    },
+    vue === 'liste',
+  )
+  const boxesQ = useBoxesSummary(role, vue === 'boites')
+  const detailQ = useClientDetail(selectedId, role)
+  const suggestionsQ = useAdminSuggestions(isAdmin)
+
   const openClient = (id: string) => {
     const next = new URLSearchParams(searchParams)
     next.set('client', id)
     navigate(
       { pathname: location.pathname, search: `?${next.toString()}` },
       {
-        replace: Boolean(selectedId || activeModal),
+        replace: Boolean(rawSelectedId || activeModal),
         state: { geomanOverlay: SESSION_OVERLAY_TOKEN },
       },
     )
@@ -159,7 +182,7 @@ export default function ClientsPage() {
     navigate(
       { pathname: location.pathname, search: location.search },
       {
-        replace: Boolean(selectedId || activeModal),
+        replace: Boolean(rawSelectedId || activeModal),
         state: { geomanOverlay: SESSION_OVERLAY_TOKEN, modal },
       },
     )
@@ -170,7 +193,7 @@ export default function ClientsPage() {
     if (hasSessionOverlay) {
       closingKeyRef.current = location.key
       navigate(-1)
-    } else if (selectedId) {
+    } else if (rawSelectedId) {
       closingKeyRef.current = location.key
       const next = new URLSearchParams(searchParams)
       next.delete('client')
@@ -190,14 +213,14 @@ export default function ClientsPage() {
 
   // Focus automatique uniquement sur ordinateur (évite d'ouvrir le clavier sur téléphone/tablette)
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches && !selectedId && !activeModal) {
+    if (typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches && !rawSelectedId && !activeModal) {
       searchRef.current?.focus()
     }
   }, [])
 
   useEffect(() => {
     if (!isAdmin) {
-      setPicked(new Set())
+      setPicked(new Map())
       setPrinting(false)
       setRetardOnly(false)
     }
@@ -229,84 +252,63 @@ export default function ClientsPage() {
     }
   }
 
-  // Rattache chaque dossier à son client par nom normalisé
-  const rows = useMemo<ClientRow[]>(() => {
-    const byName = new Map<string, Dossier[]>()
-    for (const d of dossiersQ.data ?? []) {
-      const k = norm(d.nom)
-      const list = byName.get(k)
-      list ? list.push(d) : byName.set(k, [d])
+  // Aplatit les pages chargées (en évitant tout doublon si une ligne bouge entre deux pages)
+  const visible = useMemo<ClientListItem[]>(() => {
+    const pages = searchQ.data?.pages ?? []
+    const seen = new Set<string>()
+    const out: ClientListItem[] = []
+    for (const page of pages) {
+      for (const item of page.items) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id)
+          out.push(item)
+        }
+      }
     }
-    const now = Date.now()
-    return (clientsQ.data ?? []).map(c => {
-      const dossiers = (byName.get(norm(c.nom)) ?? []).sort((a, b) => b.created_at.localeCompare(a.created_at))
-      const statuts = dossiers.map(statutOf)
-      const statut: Statut | null = statuts.includes('actif') ? 'actif' : statuts.includes('instance') ? 'instance' : statuts.length ? 'archive' : null
-      const haystack = norm([
-        c.nom,
-        c.code,
-        c.numero,
-        c.boite && `boite ${c.boite}`,
-        c.adresse,
-        c.telephone,
-        isAdmin ? c.observation : null,
-        ...dossiers.map(d => `${d.id} ${isAdmin ? (d.observations ?? '') : ''}`),
-      ].join(' '))
-      const sortiLe = isAdmin && !c.en_archive ? mouvQ.data?.lastSortie.get(c.id) ?? null : null
-      const joursSorti = sortiLe ? Math.floor((now - new Date(sortiLe).getTime()) / DAY) : null
-      return { ...c, dossiers, statut, haystack, sortiLe, joursSorti, enRetard: isAdmin && (joursSorti ?? 0) > OVERDUE_DAYS }
-    })
-  }, [clientsQ.data, dossiersQ.data, mouvQ.data, isAdmin])
+    return out
+  }, [searchQ.data])
 
-  const counts = useMemo(() => {
-    const c: Record<Filtre, number> = { tous: rows.length, actif: 0, instance: 0, archive: 0 }
-    for (const r of rows) if (r.statut) c[r.statut]++
-    return c
-  }, [rows])
-  const sortis = useMemo(() => rows.filter(r => !r.en_archive).length, [rows])
-  const enRetard = useMemo(() => rows.filter(r => r.enRetard).length, [rows])
+  const visibleById = useMemo(() => new Map(visible.map(r => [r.id, r])), [visible])
+  const totalFiltered = searchQ.data?.pages[0]?.total ?? 0
+  const remaining = Math.max(0, totalFiltered - visible.length)
 
-  const filtered = useMemo(() => {
-    const terms = norm(q).split(' ').filter(Boolean)
-    const list = rows.filter(r =>
-      (filtre === 'tous' || r.statut === filtre)
-      && (lieu === 'tous' || (lieu === 'in') === r.en_archive)
-      && (!retardOnly || r.enRetard)
-      && (boite === null || (boite === 'none' ? !r.boite : r.boite === boite))
-      && terms.every(t => r.haystack.includes(t)))
-    const byName = (a: ClientRow, b: ClientRow) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' })
-    if (retardOnly) return list.sort((a, b) => (b.joursSorti ?? 0) - (a.joursSorti ?? 0))
-    if (tri === 'numero') return list.sort((a, b) => byNum(a.numero, b.numero) || byName(a, b))
-    if (tri === 'boite') return list.sort((a, b) => byNum(a.boite || null, b.boite || null) || byNum(a.numero, b.numero) || byName(a, b))
-    if (tri === 'nom') return list.sort(byName)
-    if (tri === 'adresse') return list.sort((a, b) => {
-      const aa = a.adresse?.trim() || ""
-      const bb = b.adresse?.trim() || ""
-      if (aa && !bb) return -1
-      if (!aa && bb) return 1
-      return aa.localeCompare(bb, 'fr', { sensitivity: 'base' }) || byName(a, b)
-    })
-    return list.sort((a, b) => b.created_at.localeCompare(a.created_at))
-  }, [rows, q, filtre, lieu, retardOnly, boite, tri])
+  const stats = statsQ.data
+  const counts: Record<Filtre, number> = {
+    tous: stats?.total_clients ?? 0,
+    actif: stats?.count_actif ?? 0,
+    instance: stats?.count_instance ?? 0,
+    archive: stats?.count_archive ?? 0,
+  }
+  const sortis = stats?.count_sortis ?? 0
+  const enRetard = isAdmin ? (stats?.count_en_retard ?? 0) : 0
 
-  useEffect(() => setLimit(PAGE), [q, filtre, lieu, retardOnly, boite, tri])
-
-  const selected = rows.find(r => r.id === selectedId) ?? null
-  const loading = roleLoading || clientsQ.isLoading || dossiersQ.isLoading
-  const error = clientsQ.error || dossiersQ.error
-  const pickedRows = rows.filter(r => picked.has(r.id))
+  const pickedRows = useMemo(
+    () => [...picked.values()].map(item => visibleById.get(item.id) ?? item),
+    [picked, visibleById],
+  )
   const showBulk = Boolean(isAdmin && bulk && pickedRows.length > 0)
 
-  // Nettoie un identifiant ?client= obsolète (ex. client supprimé ou lien invalide)
+  // Affiche immédiatement les données connues de la liste pendant que les dossiers de la fiche chargent
+  const selectedClient: ClientListItem | null = detailQ.data ?? (selectedId ? visibleById.get(selectedId) ?? null : null)
+  const selectedDossiers = detailQ.data?.dossiers ?? []
+  const dossiersLoading = Boolean(selectedId && !detailQ.data && (detailQ.isLoading || detailQ.isFetching))
+
+  // Nettoie un paramètre ?client= invalide ou supprimé
   useEffect(() => {
-    if (!loading && !clientsQ.isFetching && !error && selectedId && !selected) {
+    if (rawSelectedId && !selectedId) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('client')
+      setSearchParams(next, { replace: true })
+      return
+    }
+    if (!roleLoading && selectedId && !detailQ.isLoading && !detailQ.isFetching && !detailQ.error && detailQ.data === null) {
       const next = new URLSearchParams(searchParams)
       next.delete('client')
       setSearchParams(next, { replace: true })
     }
-  }, [loading, clientsQ.isFetching, error, selectedId, selected, searchParams, setSearchParams])
+  }, [rawSelectedId, selectedId, roleLoading, detailQ.isLoading, detailQ.isFetching, detailQ.error, detailQ.data, searchParams, setSearchParams])
 
-  const overlayOpen = Boolean(selected || creating || showBulk)
+  const overlayOpen = Boolean(selectedClient || creating || showBulk)
 
   // Raccourcis : « / » rechercher, ↑/↓ naviguer dans la liste, « N » nouveau client (admin), « V » liste / boîtes, Échap vide la sélection
   useEffect(() => {
@@ -349,25 +351,27 @@ export default function ClientsPage() {
       if (e.key === '/') { e.preventDefault(); setVue('liste'); requestAnimationFrame(() => searchRef.current?.focus()) }
       else if ((e.key === 'n' || e.key === 'N') && isAdmin) { e.preventDefault(); openModal('create') }
       else if (e.key === 'v' || e.key === 'V') setVue(v => (v === 'liste' ? 'boites' : 'liste'))
-      else if (e.key === 'Escape') setPicked(new Set())
+      else if (e.key === 'Escape') setPicked(new Map())
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [overlayOpen, isAdmin, vue, location.pathname, location.search, selectedId, activeModal])
+  }, [overlayOpen, isAdmin, vue, location.pathname, location.search, rawSelectedId, activeModal])
 
-  const togglePick = (id: string) => setPicked(p => {
-    const next = new Set(p)
-    next.has(id) ? next.delete(id) : next.add(id)
+  const togglePick = (row: ClientListItem) => setPicked(p => {
+    const next = new Map(p)
+    next.has(row.id) ? next.delete(row.id) : next.set(row.id, row)
     return next
   })
-  const visible = filtered.slice(0, limit)
   const allPicked = visible.length > 0 && visible.every(r => picked.has(r.id))
   const pickAll = () => setPicked(p => {
-    const next = new Set(p)
-    visible.forEach(r => (allPicked ? next.delete(r.id) : next.add(r.id)))
+    const next = new Map(p)
+    visible.forEach(r => (allPicked ? next.delete(r.id) : next.set(r.id, r)))
     return next
   })
 
+  const statsLoading = roleLoading || (statsQ.isLoading && !stats)
+  const listLoading = roleLoading || (searchQ.isLoading && !searchQ.data)
+  const listError = searchQ.error || statsQ.error
   const hasFilters = filtre !== 'tous' || lieu !== 'tous' || retardOnly || boite !== null
   const resetFilters = () => { setFiltre('tous'); setLieu('tous'); setRetardOnly(false); setBoite(null); setQuery('') }
 
@@ -398,12 +402,12 @@ export default function ClientsPage() {
           <div>
             <h1>Clients</h1>
             <p className="muted">
-              {loading ? 'Chargement…' : <><span className="num">{rows.length}</span> clients · <span className="num">{dossiersQ.data?.length ?? 0}</span> dossiers · <span className="num">{sortis}</span> sortis</>}
+              {statsLoading ? 'Chargement…' : <><span className="num">{stats?.total_clients ?? 0}</span> clients · <span className="num">{stats?.total_dossiers ?? 0}</span> dossiers · <span className="num">{sortis}</span> sortis</>}
             </p>
           </div>
           {isAdmin && (
             <div className="hero-actions">
-              <button className="btn-secondary" onClick={runExport} disabled={exporting || loading}>
+              <button className="btn-secondary" onClick={runExport} disabled={exporting || statsLoading}>
                 <Download size={16} aria-hidden /> {exporting ? 'Export en cours…' : 'Exporter en CSV'}
               </button>
               <button className="btn-primary fab" onClick={() => openModal('create')} title="Raccourci : N">
@@ -451,7 +455,7 @@ export default function ClientsPage() {
           </div>
           <div className="toolbar-end">
             <div className="segmented" role="group" aria-label="Emplacement du dossier">
-              {([['tous', 'Partout', rows.length], ['in', 'En archive', rows.length - sortis], ['out', 'Sortis', sortis]] as const).map(([k, label, n]) => (
+              {([['tous', 'Partout', counts.tous], ['in', 'En archive', Math.max(0, counts.tous - sortis)], ['out', 'Sortis', sortis]] as const).map(([k, label, n]) => (
                 <button key={k} aria-pressed={lieu === k} onClick={() => setLieu(k)}>
                   {label}<span className="chip-n">{n}</span>
                 </button>
@@ -479,17 +483,24 @@ export default function ClientsPage() {
           </div>
         )}
 
-        {error ? (
+        {vue === 'boites' ? (
+          <BoxesView
+            data={boxesQ.data}
+            loading={roleLoading || boxesQ.isLoading}
+            error={boxesQ.error}
+            isAdmin={isAdmin}
+            onRetry={() => { boxesQ.refetch(); statsQ.refetch() }}
+            onOpen={b => { setBoite(b ?? 'none'); setTri('numero'); setVue('liste') }}
+          />
+        ) : listError ? (
           <div className="empty" role="alert">
             <strong>Impossible de charger les données</strong>
-            <span className="muted">{formatError(error, 'Vérifiez votre connexion, puis réessayez.')}</span>
-            <button className="btn-secondary" onClick={() => { clientsQ.refetch(); dossiersQ.refetch() }}>Réessayer</button>
+            <span className="muted">{formatError(listError, 'Vérifiez votre connexion, puis réessayez.')}</span>
+            <button className="btn-secondary" onClick={() => { searchQ.refetch(); statsQ.refetch() }}>Réessayer</button>
           </div>
-        ) : loading ? (
+        ) : listLoading ? (
           <ul className="list" aria-busy="true" aria-label="Chargement">{Array.from({ length: 8 }, (_, i) => <li key={i} className="row skeleton" />)}</ul>
-        ) : vue === 'boites' ? (
-          <BoxesView rows={rows} isAdmin={isAdmin} onOpen={b => { setBoite(b ?? 'none'); setTri('numero'); setVue('liste') }} />
-        ) : filtered.length === 0 ? (
+        ) : totalFiltered === 0 ? (
           <div className="empty">
             <strong>Aucun client trouvé</strong>
             <span className="muted">{query ? `Aucun résultat pour « ${query} ».` : 'Aucun client ne correspond à ces filtres.'}</span>
@@ -508,7 +519,10 @@ export default function ClientsPage() {
                   <input type="checkbox" checked={allPicked} onChange={pickAll} aria-label="Sélectionner tous les clients affichés" />
                 </label>
               )}
-              <p className="result-count">{filtered.length} résultat{filtered.length > 1 ? 's' : ''}</p>
+              <p className="result-count">
+                {totalFiltered} résultat{totalFiltered > 1 ? 's' : ''}
+                {searchQ.isFetching && !searchQ.isFetchingNextPage ? ' · Mise à jour…' : ''}
+              </p>
               <select className="sort" value={retardOnly ? 'retard' : tri} disabled={retardOnly}
                 onChange={e => setTri(e.target.value as Tri)} aria-label="Trier par">
                 {retardOnly && <option value="retard">Plus anciennes sorties</option>}
@@ -524,7 +538,7 @@ export default function ClientsPage() {
                 <li key={r.id} className={`row-wrap ${selectedId === r.id ? 'active' : ''} ${picked.has(r.id) ? 'picked' : ''}`}>
                   {isAdmin && (
                     <label className="check">
-                      <input type="checkbox" checked={picked.has(r.id)} onChange={() => togglePick(r.id)} aria-label={`Sélectionner ${r.nom}`} />
+                      <input type="checkbox" checked={picked.has(r.id)} onChange={() => togglePick(r)} aria-label={`Sélectionner ${r.nom}`} />
                     </label>
                   )}
                   <button className="row" onClick={() => openClient(r.id)}>
@@ -539,22 +553,22 @@ export default function ClientsPage() {
                     <span className="row-meta">
                       <span className="row-badges">
                         {!r.en_archive && (
-                          <span className={`badge ${r.enRetard ? 'late' : 'out'}`} title={r.sortiLe ? `Sorti le ${fmtDate(r.sortiLe)}` : undefined}>
-                            {r.enRetard ? <AlertTriangle size={12} aria-hidden /> : <ArrowUpFromLine size={12} aria-hidden />}
-                            {r.enRetard ? `Sorti · ${r.joursSorti} j` : 'Sorti'}
+                          <span className={`badge ${r.en_retard ? 'late' : 'out'}`} title={r.sorti_le ? `Sorti le ${fmtDate(r.sorti_le)}` : undefined}>
+                            {r.en_retard ? <AlertTriangle size={12} aria-hidden /> : <ArrowUpFromLine size={12} aria-hidden />}
+                            {r.en_retard ? `Sorti · ${r.jours_sorti} j` : 'Sorti'}
                           </span>
                         )}
                         {r.statut && <span className={`badge ${r.statut}`}>{STATUT_LABEL[r.statut]}</span>}
                       </span>
-                      <span className="row-count">{r.dossiers.length} dossier{r.dossiers.length > 1 ? 's' : ''}</span>
+                      <span className="row-count">{r.dossiers_count} dossier{r.dossiers_count > 1 ? 's' : ''}</span>
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
-            {filtered.length > limit && (
-              <button className="btn-secondary more" onClick={() => setLimit(l => l + PAGE)}>
-                Afficher plus ({filtered.length - limit} restants)
+            {searchQ.hasNextPage && remaining > 0 && (
+              <button className="btn-secondary more" disabled={searchQ.isFetchingNextPage} onClick={() => searchQ.fetchNextPage()}>
+                {searchQ.isFetchingNextPage ? 'Chargement…' : `Afficher plus (${remaining} restants)`}
               </button>
             )}
             <p className="shortcuts" aria-hidden>
@@ -574,24 +588,35 @@ export default function ClientsPage() {
             <button className="btn-bulk" onClick={() => openModal('bulk-sortie')}><ArrowUpFromLine size={15} aria-hidden /> Sortir</button>
             <button className="btn-bulk" onClick={() => openModal('bulk-retour')}><ArrowDownToLine size={15} aria-hidden /> Remettre en archive</button>
             <button className="btn-bulk" onClick={() => setPrinting(true)}><Printer size={15} aria-hidden /> Imprimer les étiquettes</button>
-            <button className="btn-bulk icon" onClick={() => setPicked(new Set())} aria-label="Vider la sélection"><X size={16} aria-hidden /></button>
+            <button className="btn-bulk icon" onClick={() => setPicked(new Map())} aria-label="Vider la sélection"><X size={16} aria-hidden /></button>
           </div>
         </div>
       )}
 
-      {selected && <ClientDetail client={selected} motifs={mouvQ.data?.motifs ?? []} isAdmin={isAdmin} onClose={closeOverlay} />}
+      {selectedClient && (
+        <ClientDetail
+          client={selectedClient}
+          dossiers={selectedDossiers}
+          dossiersLoading={dossiersLoading}
+          dossiersError={detailQ.error}
+          onRetryDossiers={() => detailQ.refetch()}
+          motifs={suggestionsQ.data?.motifs ?? []}
+          objets={suggestionsQ.data?.objets ?? []}
+          isAdmin={isAdmin}
+          onClose={closeOverlay}
+        />
+      )}
       {creating && (
         <ClientForm
           initialName={query}
-          existing={rows}
           onClose={closeOverlay}
           onCreated={id => { setQuery(''); openClient(id) }}
           onOpenExisting={id => openClient(id)}
         />
       )}
       {showBulk && bulk && (
-        <BulkMoveDialog type={bulk} clients={pickedRows} motifs={mouvQ.data?.motifs ?? []}
-          onClose={closeOverlay} onDone={() => { setPicked(new Set()); closeOverlay() }} />
+        <BulkMoveDialog type={bulk} clients={pickedRows} motifs={suggestionsQ.data?.motifs ?? []}
+          onClose={closeOverlay} onDone={() => { setPicked(new Map()); closeOverlay() }} />
       )}
       {isAdmin && printing && <PrintLabels clients={pickedRows} onDone={() => setPrinting(false)} />}
     </div>

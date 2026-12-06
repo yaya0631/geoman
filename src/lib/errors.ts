@@ -183,6 +183,10 @@ export function formatError(
     return 'Action non autorisée pour ce compte (accès administrateur requis).'
   }
 
+  if (code === 'PGRST202' || code === '42883') {
+    return "Mise à jour de la base de données requise (migration v10). Contactez l'administrateur."
+  }
+
   if (code === 'PGRST116') {
     return 'Élément introuvable ou déjà supprimé.'
   }
