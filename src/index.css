@@ -438,3 +438,39 @@ h1, h2, h3, p { margin: 0; }
 .readonly-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
 .readonly-label { font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
 .readonly-value { font-size: 15px; color: var(--ink); word-break: break-word; }
+
+/* ---------- Paiements, dépôts & « Pris par » (Étape 5) ---------- */
+.alert.warn-alert { background: var(--amber-bg); color: var(--amber); }
+.filter-tag.amber-tag { background: var(--amber); }
+.badge.unpaid { display: inline-flex; align-items: center; gap: 4px; background: var(--amber-bg); color: var(--amber); }
+.badge.unpaid-3m { display: inline-flex; align-items: center; gap: 4px; background: var(--red-bg); color: var(--red); }
+
+.dossier-pills { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.badge-select-wrap.paye { color: var(--green); }
+.badge-select-wrap.acompte { color: var(--amber); }
+.badge-select-wrap.non_paye { color: var(--red); }
+.badge-select.paye { background: var(--green-bg); color: var(--green); }
+.badge-select.acompte { background: var(--amber-bg); color: var(--amber); }
+.badge-select.non_paye { background: var(--red-bg); color: var(--red); }
+
+.dossier-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.depot-inline { display: inline-flex; align-items: center; gap: 6px; }
+.date-inline {
+  min-height: 32px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 7px;
+  background: #f8f7f3; font-size: 13px; color: var(--ink);
+}
+.date-inline:focus { border-color: var(--accent); background: var(--surface); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.dossier-unpaid {
+  display: inline-flex; align-items: center; gap: 5px; align-self: flex-start;
+  margin-top: 2px; padding: 3px 9px; border-radius: 7px;
+  background: var(--amber-bg); color: var(--amber); font-size: 12.5px; font-weight: 700;
+}
+.dossier-unpaid.over3m { background: var(--red-bg); color: var(--red); }
+
+.timeline-borrower { font-weight: 700; color: var(--ink) !important; }
+
+@media (max-width: 640px), (pointer: coarse) {
+  .date-inline { min-height: 40px; padding: 4px 10px; font-size: 15px; }
+  .dossier-top { flex-wrap: wrap; }
+}

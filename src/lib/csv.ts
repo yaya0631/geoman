@@ -1,4 +1,4 @@
-import { supabase, CLIENT_COLS, type Client, type Dossier, type Mouvement } from '@/lib/supabase'
+import { supabase, CLIENT_COLS, PAIEMENT_LABEL, type Client, type Dossier, type Mouvement, type StatutPaiement } from '@/lib/supabase'
 import { norm } from '@/lib/search'
 
 // Séparateur « ; » + BOM UTF-8 : Excel en français ouvre le fichier directement avec les accents
@@ -38,8 +38,8 @@ async function all<T>(table: string, cols: string, filter?: (q: any) => any): Pr
 export async function exportDatabase() {
   const [clients, dossiers, mouvements] = await Promise.all([
     all<Client>('clients', CLIENT_COLS),
-    all<Dossier>('dossiers', 'id, client_id, nom, endroit, etat, observations, archived, created_at', q => q.eq('in_trash', false)),
-    all<Mouvement>('client_mouvements', 'id, client_id, type, motif, par, created_at'),
+    all<Dossier>('dossiers', 'id, client_id, nom, endroit, etat, observations, archived, date_depot, statut_paiement, created_at', q => q.eq('in_trash', false)),
+    all<Mouvement>('client_mouvements', 'id, client_id, type, pris_par, motif, par, created_at'),
   ])
   const day = new Date().toISOString().slice(0, 10)
   const nameOf = new Map(clients.map(c => [c.id, c.nom]))
@@ -61,24 +61,34 @@ export async function exportDatabase() {
 
   const sorted = [...clients].sort((a, b) => (a.numero ?? Infinity) - (b.numero ?? Infinity) || a.nom.localeCompare(b.nom, 'fr'))
   download(`geoman-clients-${day}.csv`, toCsv(
-    ['N° classement', 'Boîte', 'Code', 'Nom', 'Téléphone', 'Adresse', 'Coordonnées', 'Note', 'Emplacement', 'Dernier mouvement', 'Motif', 'Date archivage', 'Nb dossiers', 'Créé le'],
+    ['N° classement', 'Boîte', 'Code', 'Nom', 'Téléphone', 'Adresse', 'Coordonnées', 'Note', 'Emplacement', 'Dernier mouvement', 'Pris par', 'Motif', 'Date archivage', 'Nb dossiers', 'Créé le'],
     sorted.map(c => {
       const m = last.get(c.id)
       const nbDossiers = (countByClientId.get(c.id) ?? 0) + (unlinkedByName.get(norm(c.nom)) ?? 0)
       return [c.numero, c.boite, c.code, c.nom, c.telephone, c.adresse, c.coordonnees, c.observation,
-        c.en_archive ? "Dans l'archive" : 'Sorti', m?.created_at.slice(0, 16).replace('T', ' '), m?.motif,
+        c.en_archive ? "Dans l'archive" : 'Sorti', m?.created_at.slice(0, 16).replace('T', ' '), m?.pris_par, m?.motif,
         c.date_archivage, nbDossiers, c.created_at.slice(0, 10)]
     }),
   ))
   download(`geoman-dossiers-${day}.csv`, toCsv(
-    ['N° dossier', 'Client', 'Lieu', 'État', 'Archivé', 'Observations', 'Créé le'],
-    dossiers.map(d => [d.id, (d.client_id ? nameOf.get(d.client_id) : null) ?? d.nom, d.endroit, d.etat, d.archived, d.observations, d.created_at.slice(0, 10)]),
+    ['N° dossier', 'Client', 'Lieu', 'État', 'Archivé', 'Date dépôt', 'Paiement', 'Observations', 'Créé le'],
+    dossiers.map(d => [
+      d.id,
+      (d.client_id ? nameOf.get(d.client_id) : null) ?? d.nom,
+      d.endroit,
+      d.etat,
+      d.archived,
+      d.date_depot ?? '',
+      d.statut_paiement ? (PAIEMENT_LABEL[d.statut_paiement as StatutPaiement] ?? d.statut_paiement) : '',
+      d.observations,
+      d.created_at.slice(0, 10),
+    ]),
   ))
   download(`geoman-historique-${day}.csv`, toCsv(
-    ['Date', 'Client', 'Mouvement', 'Motif', 'Par'],
+    ['Date', 'Client', 'Mouvement', 'Pris par', 'Motif', 'Enregistré par'],
     mouvements.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(m =>
       [m.created_at.slice(0, 16).replace('T', ' '), nameOf.get(m.client_id) ?? m.client_id,
-        m.type === 'sortie' ? 'Sortie' : 'Retour', m.motif, m.par]),
+        m.type === 'sortie' ? 'Sortie' : 'Retour', m.pris_par, m.motif, m.par]),
   ))
   return { clients: clients.length, dossiers: dossiers.length, mouvements: mouvements.length }
 }

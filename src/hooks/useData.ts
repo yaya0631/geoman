@@ -12,6 +12,7 @@ import {
   type Dossier,
   type Mouvement,
   type NextClientSuggestion,
+  type StatutPaiement,
 } from '@/lib/supabase'
 import { toAppError } from '@/lib/errors'
 import type { UserRole } from '@/hooks/useRole'
@@ -31,7 +32,7 @@ export type ClientsSearchParams = {
   query: string
   filtre: 'tous' | 'actif' | 'instance' | 'archive'
   lieu: 'tous' | 'in' | 'out'
-  retardOnly: boolean
+  impayesOnly: boolean
   boite: number | 'none' | null
   tri: 'numero' | 'boite' | 'nom' | 'adresse' | 'recent'
 }
@@ -61,12 +62,13 @@ export function useClientsSearch(role: UserRole | null, params: ClientsSearchPar
         p_query: params.query,
         p_filtre: params.filtre,
         p_lieu: params.lieu,
-        p_retard_only: params.retardOnly,
+        p_retard_only: false,
         p_boite_mode: boiteMode,
         p_boite: boiteValue,
         p_tri: params.tri,
         p_limit: PAGE_SIZE,
         p_offset: pageParam as number,
+        p_impayes_only: params.impayesOnly,
       })
       if (error) throw toAppError(error, 'Impossible de charger les clients.')
       return (data ?? { total: 0, items: [] }) as ClientsSearchPage
@@ -110,7 +112,7 @@ export function useAdminSuggestions(enabled = false) {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('get_admin_suggestions')
       if (error) throw toAppError(error, 'Impossible de charger les suggestions.')
-      return (data ?? { motifs: [], objets: [] }) as AdminSuggestions
+      return (data ?? { motifs: [], objets: [], emprunteurs: [] }) as AdminSuggestions
     },
   })
 }
@@ -162,7 +164,7 @@ export function useMouvements(clientId: string, enabled = true) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('client_mouvements')
-        .select('id, client_id, type, motif, par, created_at')
+        .select('id, client_id, type, pris_par, motif, par, created_at')
         .eq('client_id', clientId)
         .order('created_at', { ascending: false })
       if (error) throw toAppError(error, "Impossible de charger l'historique.")
@@ -198,8 +200,11 @@ export function useClientMutations() {
         statut: null,
         dossiers_count: 0,
         sorti_le: null,
-        jours_sorti: null,
-        en_retard: false,
+        sorti_pris_par: null,
+        impayes_1m_count: 0,
+        impayes_3m_count: 0,
+        oldest_unpaid_depot: null,
+        oldest_unpaid_days: null,
         dossiers: [],
       }
       qc.setQueryData([...CLIENT_DETAIL, 'admin', created.id], initialDetail)
@@ -228,15 +233,27 @@ export function useClientMutations() {
     onSuccess: invalidateClients,
   })
 
-  // Sortie ou retour de un ou plusieurs dossiers physiques, avec trace dans l'historique
+  // Sortie ou retour atomique côté base de données (une seule requête transactionnelle)
   const move = useMutation({
-    mutationFn: async ({ ids, type, motif }: { ids: string[]; type: Mouvement['type']; motif: string | null }) => {
-      const { data: { user } } = await supabase.auth.getUser()
-      const m = await supabase.from('client_mouvements')
-        .insert(ids.map(client_id => ({ client_id, type, motif, par: user?.email ?? null })))
-      if (m.error) throw toAppError(m.error, "Impossible d'enregistrer ce mouvement.")
-      const { error } = await supabase.from('clients').update({ en_archive: type === 'retour' }).in('id', ids)
-      if (error) throw toAppError(error, "Impossible de mettre à jour l'emplacement du dossier.")
+    mutationFn: async ({
+      ids,
+      type,
+      prisPar,
+      motif,
+    }: {
+      ids: string[]
+      type: Mouvement['type']
+      prisPar?: string | null
+      motif: string | null
+    }) => {
+      const { data, error } = await supabase.rpc('move_clients_archive', {
+        p_client_ids: ids,
+        p_type: type,
+        p_pris_par: type === 'sortie' ? (prisPar ?? null) : null,
+        p_motif: motif,
+      })
+      if (error) throw toAppError(error, "Impossible d'enregistrer ce mouvement.")
+      return data as { updated_count: number; updated_ids: string[] }
     },
     onSuccess: () => {
       invalidateClients()
@@ -250,6 +267,8 @@ export function useClientMutations() {
 
 type DossierInput = Pick<Dossier, 'id' | 'nom' | 'endroit' | 'etat' | 'observations' | 'archived'> & {
   client_id: string
+  date_depot?: string | null
+  statut_paiement?: StatutPaiement
 }
 
 export function useDossierMutations() {
@@ -275,7 +294,7 @@ export function useDossierMutations() {
   const update = useMutation({
     mutationFn: async ({ id, ...patch }: Partial<DossierInput> & { id: string }) => {
       const { error } = await supabase.from('dossiers').update(patch).eq('id', id)
-      if (error) throw toAppError(error, 'Impossible de modifier le statut du dossier.')
+      if (error) throw toAppError(error, 'Impossible de modifier ce dossier.')
     },
     onSuccess: invalidateDossiers,
   })

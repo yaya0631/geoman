@@ -7,12 +7,20 @@ import type { ClientListItem } from '@/lib/supabase'
 import { useClientMutations } from '@/hooks/useData'
 import { useDialog } from '@/hooks/useDialog'
 
-type Props = { type: 'sortie' | 'retour'; clients: ClientListItem[]; motifs: string[]; onClose: () => void; onDone: () => void }
+type Props = {
+  type: 'sortie' | 'retour'
+  clients: ClientListItem[]
+  emprunteurs: string[]
+  motifs: string[]
+  onClose: () => void
+  onDone: () => void
+}
 
 // Sortie ou retour groupé : seuls les dossiers dans l'état inverse sont concernés
-export default function BulkMoveDialog({ type, clients, motifs, onClose, onDone }: Props) {
+export default function BulkMoveDialog({ type, clients, emprunteurs, motifs, onClose, onDone }: Props) {
   const { move } = useClientMutations()
   const ref = useDialog<HTMLFormElement>(onClose)
+  const [prisPar, setPrisPar] = useState('')
   const [motif, setMotif] = useState('')
   const sortie = type === 'sortie'
   const concerned = clients.filter(c => c.en_archive === sortie)
@@ -23,13 +31,25 @@ export default function BulkMoveDialog({ type, clients, motifs, onClose, onDone 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!n) return
-    move.mutate({ ids: concerned.map(c => c.id), type, motif: motif.trim() || null }, {
-      onSuccess: () => {
-        toast.success(sortie ? `${n} dossier${n > 1 ? 's' : ''} sorti${n > 1 ? 's' : ''} de l'archive` : `${n} dossier${n > 1 ? 's' : ''} remis en archive`)
-        onDone()
+    move.mutate(
+      {
+        ids: concerned.map(c => c.id),
+        type,
+        prisPar: sortie ? (prisPar.trim() || null) : null,
+        motif: motif.trim() || null,
       },
-      onError: err => toast.error(formatError(err, "Impossible d'enregistrer ce mouvement.")),
-    })
+      {
+        onSuccess: () => {
+          toast.success(
+            sortie
+              ? `${n} dossier${n > 1 ? 's' : ''} sorti${n > 1 ? 's' : ''} de l'archive`
+              : `${n} dossier${n > 1 ? 's' : ''} remis en archive`,
+          )
+          onDone()
+        },
+        onError: err => toast.error(formatError(err, "Impossible d'enregistrer ce mouvement.")),
+      },
+    )
   }
 
   return createPortal(
@@ -52,11 +72,19 @@ export default function BulkMoveDialog({ type, clients, motifs, onClose, onDone 
         {skipped > 0 && n > 0 && (
           <p className="muted small-text">{skipped} dossier{skipped > 1 ? 's' : ''} ignoré{skipped > 1 ? 's' : ''} : déjà {sortie ? 'sorti' : 'en archive'}{skipped > 1 ? 's' : ''}.</p>
         )}
+        {n > 0 && sortie && (
+          <label className="field">
+            <span>Pris par</span>
+            <input autoFocus value={prisPar} onChange={e => setPrisPar(e.target.value)} list="bulk-emprunteurs"
+              placeholder="Ex. Karim, M. Benali, brigade terrain…" />
+            <datalist id="bulk-emprunteurs">{emprunteurs.map(p => <option key={p} value={p} />)}</datalist>
+          </label>
+        )}
         {n > 0 && (
           <label className="field">
-            <span>{sortie ? 'Motif de sortie' : 'Remarque au retour'} <span className="optional">facultatif</span></span>
-            <input autoFocus value={motif} onChange={e => setMotif(e.target.value)} list="bulk-motifs"
-              placeholder={sortie ? 'Ex. Remis au client, dépôt cadastre…' : 'Ex. Complet, pièces ajoutées…'} />
+            <span>{sortie ? 'Note / motif' : 'Remarque au retour'} <span className="optional">facultatif</span></span>
+            <input autoFocus={!sortie} value={motif} onChange={e => setMotif(e.target.value)} list="bulk-motifs"
+              placeholder={sortie ? 'Ex. Dépôt cadastre, remis au client…' : 'Ex. Complet, pièces ajoutées…'} />
             <datalist id="bulk-motifs">{motifs.map(m => <option key={m} value={m} />)}</datalist>
           </label>
         )}
